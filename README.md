@@ -89,7 +89,8 @@ Mock mode labels every simulated input on screen (SIMULATED / REPLAY / demo bann
 ## AI tools used
 
 - **Claude Code (Anthropic):** frontend implementation and bug fixing, the CloudFormation template and AWS deployment, and QA testing of the live site.
-- `<teammates: list any other tools you used and what for>`
+- **OpenAI Codex:** the ML service (`ml/`): data preparation, model training and evaluation, and the FastAPI service.
+- **GitHub Copilot and ChatGPT:** backend design help and debugging. The backend code was written by the team.
 
 All code was written during the hackathon. The first commit is 18 Dec 2026.
 
