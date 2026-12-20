@@ -2,7 +2,7 @@
 
 **Route-aware fog exposure for winter drives in North India.**
 
-Live: https://d3qxh5zpf1bb8p.cloudfront.net · Demo video: `<YouTube link>`
+Live: https://d3qxh5zpf1bb8p.cloudfront.net · [Watch the demo on YouTube](https://youtu.be/vUqgPyTgHpo)
 
 ## The problem
 
