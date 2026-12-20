@@ -1,24 +1,27 @@
-# Frontend contract notes (for Shiva)
+# Frontend contract notes (for backend)
 
-The mock in `frontend/src/api/mock.js` follows the blueprint contract. Fields the UI uses that the
-blueprint does not define yet, to agree in `docs/api-contract.md`:
+The frontend on branch `ui` now calls the backend exactly as the controllers and DTOs on `main`
+define them (checked 2026-12-20 against commit 5d367ed). Field mapping lives in
+`frontend/src/api/adapt.js`. The items below are the remaining gaps.
 
-| Need | Proposed | Fallback in UI today |
-|---|---|---|
-| Supported locations list | `GET /api/locations` -> `[{id, name, lat, lon}]` | Hard-coded DEL/AGR/JAI |
-| All alerts for operator | `GET /api/alerts` | Calls `/api/journeys/{id}/alerts` per journey |
-| Names on assess/journey | `originName`, `destinationName` | none, add please |
-| Segment position | `startKm` on Segment | shows 0 |
-| Ranking allowed | `comparisonRanked` bool + `rank` per option (null if not ranked) | ranks only if every option has `rank` |
-| Worst segment per option | `worstSegmentId`, `worstVisibilityM`, `worstBand`, `offsetMin` | shows "–" |
-| Email opt-in | `alertEmail` on `POST /api/journeys`; `emailSubscription`: `PENDING_CONFIRMATION`/`CONFIRMED`/null | |
-| Journey list item | `journeyId, originName, destinationName, departureAt, status, monitoringEnabled, lastCheckedAt, summary, openAlerts` | |
-| Journey status enum | `PLANNED`, `CANCELLED`, `COMPLETED` | |
-| PATCH journey body | `{monitoringEnabled: bool}` or `{status: "CANCELLED"}` | |
-| PATCH alert body | `{status: "ACKNOWLEDGED"}`; Alert.status `NEW`/`ACKNOWLEDGED` | |
-| Replay flag | Alert `replay: true` when from deterministic replay | badge hidden |
-| Health | `{status, version, weather, inference: "UP"/"UNAVAILABLE"}` | "Provider-only" banner when inference != UP |
-| Stale flag | optional `stale` on assessment | UI marks stale if retrievedAt > 60 min old |
-| Errors | JSON `{message}` with 4xx/5xx | shown as-is |
+## Needed or nice to have from the backend
 
-Times: UI sends `departureAt` as ISO 8601 with `+05:30`. Any offset is fine back; UI converts to IST.
+| # | Item | Why | Frontend workaround today |
+|---|------|-----|---------------------------|
+| 1 | `GET /api/locations` (permitted in SecurityConfig, no controller) | Place-name suggestions in the planner | Falls back to New Delhi / Agra / Jaipur |
+| 2 | `GET /api/alerts` for the signed-in user | Alerts page + nav badge | Calls `/api/journeys/{id}/alerts` for every journey (N+1 requests) |
+| 3 | Unread alert count in `JourneyResponse` | Saved trips table | Same N+1 alert calls |
+| 4 | Email subscription state (e.g. `PENDING_CONFIRMATION`/`CONFIRMED`) | SNS needs the user to confirm; UI can only say "On" | Shows "On · user email" |
+| 5 | Worst segment per `DepartureOptionDto` | Comparison card used to show it | Row removed |
+| 6 | CORS: `FRONTEND_ORIGIN` must match the deployed frontend URL | Browser blocks calls otherwise | Dev uses the Vite proxy, so no CORS needed locally |
+
+## What the frontend assumes (please shout if wrong)
+
+- JWT from `/api/auth/login|register` is sent as `Authorization: Bearer <token>`; 401 signs the user out.
+- `departureAt` is sent as UTC ISO (`2026-12-21T00:30:00.000Z`).
+- `source` / `destination` are free text; backend geocodes (ORS, India only). 400 "Location not found" shown as is.
+- Errors follow `ErrorResponse`; `errors` map is shown as "<Field> <message>".
+- `comparisonRankable=false` -> UI shows "Not ranked"; only `recommendedDepartureAt` gets the "Lowest exposure" tag.
+- Segment km ranges are computed in the UI from `segmentIndex` order and `lengthKm`.
+- `/health`: `ml != UP` shows "Provider-only mode"; `database != UP` shows a warning.
+- `dataMode=MOCK` is labelled SIMULATED in the UI.

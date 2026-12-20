@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
-import { NavLink, Route, Routes, useLocation } from 'react-router-dom';
+import { NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { api, USE_MOCK } from './api/client.js';
+import { useAuth, RequireAuth } from './auth.jsx';
 import Planner from './pages/Planner.jsx';
 import Results from './pages/Results.jsx';
 import Trips from './pages/Trips.jsx';
 import TripDetail from './pages/TripDetail.jsx';
 import Alerts from './pages/Alerts.jsx';
+import Login from './pages/Login.jsx';
 
 function useHealth() {
   const [health, setHealth] = useState(null);
@@ -15,33 +17,41 @@ function useHealth() {
   return health;
 }
 
-function useNewAlertCount() {
+function useNewAlertCount(signedIn) {
   const [count, setCount] = useState(0);
   const location = useLocation();
   useEffect(() => {
-    const refresh = () => api.allAlerts().then((a) => setCount(a.filter((x) => x.status === 'NEW').length)).catch(() => {});
+    if (!signedIn) { setCount(0); return undefined; }
+    const refresh = () => api.allAlerts().then((a) => setCount(a.filter((x) => x.isNew).length)).catch(() => {});
     refresh();
     window.addEventListener('fogguard:alerts-changed', refresh);
     return () => window.removeEventListener('fogguard:alerts-changed', refresh);
-  }, [location.pathname]);
+  }, [location.pathname, signedIn]);
   return count;
 }
 
 function StatusBanners({ health }) {
-  const inferenceDown = health && health.inference && health.inference !== 'UP';
+  const down = health?.status === 'DOWN';
+  const mlDown = health && !down && health.ml && health.ml !== 'UP';
+  const dbDown = health && !down && health.database && health.database !== 'UP';
   return (
     <div className="banners">
       {USE_MOCK && (
         <div className="banner banner-mock">
-          <strong>Demo data.</strong> Routes, forecasts and alerts are simulated in your browser. No real weather is shown.
+          <strong>Demo data.</strong> Routes, forecasts, accounts and alerts are simulated in your browser. No real weather is shown.
         </div>
       )}
-      {health?.status === 'DOWN' && (
+      {down && (
         <div className="banner banner-error">
           <strong>Server unreachable.</strong> Assessments and saved trips may not load.
         </div>
       )}
-      {inferenceDown && (
+      {dbDown && (
+        <div className="banner banner-error">
+          <strong>Database unavailable.</strong> Saved trips and alerts may not load.
+        </div>
+      )}
+      {mlDown && (
         <div className="banner banner-info">
           <strong>Provider-only mode.</strong> The ML visibility model is not in use; bands come from forecast visibility rules.
         </div>
@@ -50,9 +60,25 @@ function StatusBanners({ health }) {
   );
 }
 
+function UserMenu() {
+  const { status, user, logout } = useAuth();
+  const navigate = useNavigate();
+  if (status === 'loading') return null;
+  if (status === 'out') return <NavLink to="/login" className="nav-signin">Sign in</NavLink>;
+  return (
+    <span className="user-menu">
+      <span className="user-name" title={user?.email}>{user?.name}</span>
+      <button className="btn btn-link nav-signout" onClick={() => { logout(); navigate('/'); }}>Sign out</button>
+    </span>
+  );
+}
+
 export default function App() {
   const health = useHealth();
-  const newAlerts = useNewAlertCount();
+  const { status, signedOut, clearSignedOut } = useAuth();
+  const newAlerts = useNewAlertCount(status === 'in');
+  const { pathname } = useLocation();
+  useEffect(() => { if (signedOut && pathname === '/') clearSignedOut(); }, [signedOut, pathname, clearSignedOut]);
 
   return (
     <>
@@ -70,6 +96,7 @@ export default function App() {
           <NavLink to="/alerts">
             Alerts {newAlerts > 0 && <span className="nav-count" aria-label={`${newAlerts} new`}>{newAlerts}</span>}
           </NavLink>
+          <UserMenu />
         </nav>
       </header>
       <StatusBanners health={health} />
@@ -77,9 +104,10 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Planner />} />
           <Route path="/results" element={<Results />} />
-          <Route path="/trips" element={<Trips />} />
-          <Route path="/trips/:id" element={<TripDetail />} />
-          <Route path="/alerts" element={<Alerts />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/trips" element={<RequireAuth><Trips /></RequireAuth>} />
+          <Route path="/trips/:id" element={<RequireAuth><TripDetail /></RequireAuth>} />
+          <Route path="/alerts" element={<RequireAuth><Alerts /></RequireAuth>} />
           <Route path="*" element={<div className="page"><h1>Page not found</h1><NavLink to="/">Go to planner</NavLink></div>} />
         </Routes>
       </main>

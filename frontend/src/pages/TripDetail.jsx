@@ -3,12 +3,14 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api, USE_MOCK } from '../api/client.js';
 import AssessmentView from '../components/AssessmentView.jsx';
 import { Spinner, ErrorBox, Disclaimer } from '../components/ui.jsx';
-import { MonitorBadge } from './Trips.jsx';
+import { MonitorBadge, shortId } from './Trips.jsx';
+import { useAuth } from '../auth.jsx';
 import { AlertCard } from './Alerts.jsx';
 import { formatIST, formatAge } from '../lib/time.js';
 
 export default function TripDetail() {
   const { id } = useParams();
+  const { user } = useAuth();
   const [params] = useSearchParams();
   const highlight = params.get('segment');
   const [trip, setTrip] = useState(null);
@@ -52,7 +54,7 @@ export default function TripDetail() {
         <div>
           <Link to="/trips" className="back">← All trips</Link>
           <h1>{trip.originName} → {trip.destinationName}</h1>
-          <p className="muted mono small">{trip.journeyId}</p>
+          <p className="muted mono small">Trip {shortId(trip.journeyId)}</p>
         </div>
       </div>
 
@@ -63,7 +65,7 @@ export default function TripDetail() {
           <div><span className="stat-label">Last successful check</span><span>{formatIST(trip.lastCheckedAt)} <span className="muted">({formatAge(trip.lastCheckedAt)})</span></span></div>
           <div>
             <span className="stat-label">Email alerts</span>
-            <span>{trip.emailSubscription === 'PENDING_CONFIRMATION' ? 'Waiting for email confirmation' : trip.emailSubscription === 'CONFIRMED' ? 'Confirmed' : 'Off'}</span>
+            <span>{trip.emailAlertsEnabled ? <>On · {user?.email}</> : 'Off'}</span>
           </div>
         </div>
         {notice && <p className={notice.kind === 'ok' ? 'notice-ok' : 'field-error'} role="status">{notice.text}</p>}
@@ -115,7 +117,7 @@ export default function TripDetail() {
       <h2 className="section-title">Current assessment</h2>
       <AssessmentView a={a} highlightSegmentId={highlight} />
       <p className="muted small">
-        To compare a different departure time, <Link to={`/results?${new URLSearchParams({ origin: a.originId, dest: a.destinationId, dep: a.departureAt })}`}>reassess this route</Link>.
+        To compare a different departure time, <Link to={`/results?${new URLSearchParams({ origin: trip.originName, dest: trip.destinationName, dep: a.departureAt })}`}>reassess this route</Link>.
       </p>
       <Disclaimer />
     </div>

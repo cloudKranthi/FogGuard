@@ -5,12 +5,13 @@ import { BandChip, Spinner, ErrorBox } from '../components/ui.jsx';
 import { formatIST, formatAge } from '../lib/time.js';
 
 export function AlertCard({ alert, onAck, hideTripLink }) {
-  const isNew = alert.status === 'NEW';
+  const isNew = alert.isNew;
   return (
     <article className={`alert-card ${isNew ? 'alert-new' : ''}`}>
       <header>
         <span className={`badge ${isNew ? 'badge-alert' : 'badge-off'}`}>{isNew ? 'New' : 'Acknowledged'}</span>
         {alert.replay && <span className="badge badge-replay">REPLAY · simulated update</span>}
+        {alert.simulated && !alert.replay && <span className="badge badge-replay">SIMULATED</span>}
         <span className="muted small">{formatIST(alert.createdAt)} · {formatAge(alert.createdAt)}</span>
       </header>
       {!hideTripLink && (
@@ -19,7 +20,7 @@ export function AlertCard({ alert, onAck, hideTripLink }) {
         </h3>
       )}
       <div className="transition">
-        <span>Segment <strong className="mono">{alert.segmentId}</strong>{alert.segmentStartKm != null && ` (from km ${Math.round(alert.segmentStartKm)})`}</span>
+        <span>Segment <strong className="mono">{alert.segmentId}</strong></span>
         <BandChip value={alert.previousBand} />
         <span aria-label="changed to">→</span>
         <BandChip value={alert.newBand} />
@@ -27,7 +28,7 @@ export function AlertCard({ alert, onAck, hideTripLink }) {
       <p>{alert.reason}</p>
       {alert.source && <p className="source">Source: {alert.source}</p>}
       <div className="form-actions">
-        <Link className="btn btn-secondary" to={`/trips/${alert.journeyId}?segment=${alert.segmentId}`}>Inspect section</Link>
+        <Link className="btn btn-secondary" to={`/trips/${alert.journeyId}?segment=${encodeURIComponent(alert.segmentId)}`}>Inspect section</Link>
         {isNew && <button className="btn btn-primary" onClick={onAck}>Acknowledge</button>}
       </div>
     </article>
@@ -37,7 +38,7 @@ export function AlertCard({ alert, onAck, hideTripLink }) {
 export default function Alerts() {
   const [alerts, setAlerts] = useState(null);
   const [error, setError] = useState(null);
-  const [filter, setFilter] = useState('NEW');
+  const [filter, setFilter] = useState('UNREAD');
 
   const load = useCallback(() => {
     setError(null);
@@ -55,7 +56,7 @@ export default function Alerts() {
     }
   };
 
-  const shown = alerts?.filter((a) => filter === 'ALL' || a.status === 'NEW') ?? [];
+  const shown = alerts?.filter((a) => filter === 'ALL' || a.isNew) ?? [];
 
   return (
     <div className="page">
@@ -65,7 +66,7 @@ export default function Alerts() {
           <p className="muted">Alerts appear when a recheck finds a segment has moved to a worse band. You make the travel decision.</p>
         </div>
         <div className="seg-toggle" role="group" aria-label="Filter alerts">
-          <button className={filter === 'NEW' ? 'on' : ''} onClick={() => setFilter('NEW')}>New</button>
+          <button className={filter === 'UNREAD' ? 'on' : ''} onClick={() => setFilter('UNREAD')}>New</button>
           <button className={filter === 'ALL' ? 'on' : ''} onClick={() => setFilter('ALL')}>All</button>
         </div>
       </div>
@@ -74,7 +75,7 @@ export default function Alerts() {
       {!alerts && !error && <Spinner label="Loading alerts" />}
       {alerts && shown.length === 0 && (
         <div className="card empty">
-          <p>{filter === 'NEW' ? 'No new alerts.' : 'No alerts yet.'}</p>
+          <p>{filter === 'UNREAD' ? 'No new alerts.' : 'No alerts yet.'}</p>
           <p className="muted small">Save a trip with monitoring on. Alerts show here when its forecast worsens.</p>
         </div>
       )}

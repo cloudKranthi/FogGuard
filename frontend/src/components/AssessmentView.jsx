@@ -92,12 +92,12 @@ export function ComparisonCards({ options, ranked, currentDepartureAt, onPick })
       <div className="compare-grid">
         {options.map((c) => {
           const current = new Date(c.departureAt).getTime() === new Date(currentDepartureAt).getTime();
-          const best = ranked && c.rank === 1;
+          const best = ranked && c.recommended;
           return (
             <article key={c.departureAt} className={`compare-card ${best ? 'compare-best' : ''} ${current ? 'compare-current' : ''}`}>
               <header>
-                <span className="compare-offset">{c.offsetMin ? `+${c.offsetMin / 60} h` : 'Original'}</span>
-                {ranked && <span className={`rank ${best ? 'rank-best' : ''}`}>{best ? 'Lowest exposure' : `Rank ${c.rank}`}</span>}
+                <span className="compare-offset">{c.offsetMin ? `+${Math.round(c.offsetMin / 6) / 10} h` : 'Original'}</span>
+                {best && <span className="rank rank-best">Lowest exposure</span>}
               </header>
               <p className="compare-time">Depart {formatIST(c.departureAt)}</p>
               <dl>
@@ -106,10 +106,6 @@ export function ComparisonCards({ options, ranked, currentDepartureAt, onPick })
                 <div><dt>Unknown</dt><dd>{formatKm(c.unknownKm)}</dd></div>
                 <div><dt>Coverage</dt><dd>{c.coveragePct}%</dd></div>
                 <div><dt>Duration</dt><dd>{formatDuration(c.durationMin)}</dd></div>
-                <div>
-                  <dt>Worst segment</dt>
-                  <dd>{c.worstSegmentId ? `${c.worstSegmentId} · ${formatVisibility(c.worstVisibilityM)}` : '–'}</dd>
-                </div>
               </dl>
               <BandChip value={c.worstBand} />
               {onPick && !current && (
@@ -138,6 +134,8 @@ export default function AssessmentView({ a, onPickWindow, highlightSegmentId }) 
         <span>Departs {formatIST(a.departureAt)}</span>
         <ForecastAge retrievedAt={latestRetrieved} stale={a.stale} />
         <span className="muted">Assessed {formatIST(a.generatedAt)}</span>
+        {a.simulated && <span className="badge badge-replay">SIMULATED data</span>}
+        {a.mode === 'PROVIDER_ONLY' && <span className="badge badge-off">Forecast rules only (no ML)</span>}
       </div>
 
       <SummaryStrip a={a} />
@@ -161,7 +159,7 @@ export default function AssessmentView({ a, onPickWindow, highlightSegmentId }) 
           <p className="muted small">Same route, departing at the original time, 1 hour later and 2 hours later.</p>
           <ComparisonCards
             options={a.comparisonOptions}
-            ranked={a.comparisonRanked ?? a.comparisonOptions.every((c) => c.rank != null)}
+            ranked={a.comparisonRanked}
             currentDepartureAt={a.departureAt}
             onPick={onPickWindow}
           />

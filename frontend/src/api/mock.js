@@ -1,18 +1,18 @@
-// In-browser mock backend that follows the team API contract (docs/api-contract.md).
-// Everything here is SIMULATED: route geometry, forecasts and alerts.
-// Saved journeys and alerts live in localStorage so they survive a page reload.
-
-import { toISTIso } from '../lib/time.js';
+// In-browser mock of the Spring Boot API (backend/src/main/java/com/example/fogguard).
+// It answers the same paths with the same JSON shapes (records in backend dto/*), including
+// JWT-style auth, so client.js runs the exact same code in mock and live mode.
+// Everything here is SIMULATED: route geometry, forecasts, users and alerts.
+// Data lives in localStorage so it survives a page reload.
 
 const LATENCY_MS = 500;
 const AVG_SPEED_KMH = 78;
 const HORIZON_DAYS = 7;
-const STORE_KEY = 'fogguard-mock-v1';
+const STORE_KEY = 'fogguard-mock-v2';
 
 export const LOCATIONS = [
-  { id: 'DEL', name: 'New Delhi', lat: 28.6129, lon: 77.2295 },
-  { id: 'AGR', name: 'Agra', lat: 27.1767, lon: 78.0081 },
-  { id: 'JAI', name: 'Jaipur', lat: 26.9124, lon: 75.7873 },
+  { id: 'DEL', name: 'New Delhi', lat: 28.6129, lon: 77.2295, aliases: ['delhi', 'new delhi'] },
+  { id: 'AGR', name: 'Agra', lat: 27.1767, lon: 78.0081, aliases: ['agra'] },
+  { id: 'JAI', name: 'Jaipur', lat: 26.9124, lon: 75.7873, aliases: ['jaipur'] },
 ];
 
 // [lat, lon] waypoints. Simulated geometry, roughly along the Yamuna Expressway / NH48.
@@ -43,22 +43,26 @@ const HOUR_FOG = [
   0, 0, 0, 0, 0, 0.05, 0.1, 0.15, 0.2, 0.3, 0.38, 0.45,
 ];
 
-export class ApiError extends Error {
-  constructor(status, message) {
+// Thrown inside the mock; turned into an ErrorResponse body like GlobalExceptionHandler's.
+class MockHttpError extends Error {
+  constructor(status, message, code) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
+const ApiError = MockHttpError;
 
 const wait = (ms = LATENCY_MS) => new Promise((r) => setTimeout(r, ms));
 const clone = (x) => JSON.parse(JSON.stringify(x));
+const EMPTY_DB = () => ({ users: [], journeys: [], alerts: [] });
 
 // ---------- persistence ----------
 function load() {
   try {
-    return JSON.parse(localStorage.getItem(STORE_KEY)) || { journeys: [], alerts: [] };
+    return { ...EMPTY_DB(), ...JSON.parse(localStorage.getItem(STORE_KEY)) };
   } catch {
-    return { journeys: [], alerts: [] };
+    return EMPTY_DB();
   }
 }
 function save(db) {
@@ -199,255 +203,328 @@ function buildSegments(route, departureAt, retrievedAt) {
       reason = `Estimated arrival is beyond the ${HORIZON_DAYS}-day forecast horizon.`;
     }
     const riskBand = bandFor(vis);
+    const [midLat, midLon] = pointAt(points, cum, midKm);
     segments.push({
-      id: `S${String(i + 1).padStart(2, '0')}`,
-      geometry: { type: 'LineString', coordinates: toLonLat(sliceRoute(points, cum, startKm, endKm)) },
-      startKm: +startKm.toFixed(1),
+      id: `S${i + 1}`,
+      segmentIndex: i,
       lengthKm: +segLen.toFixed(1),
-      eta: toISTIso(etaDate),
+      geometry: { type: 'LineString', coordinates: toLonLat(sliceRoute(points, cum, startKm, endKm)) },
+      lat: +midLat.toFixed(5),
+      lon: +midLon.toFixed(5),
+      eta: etaDate.toISOString(),
       visibilityM: vis,
       riskBand,
       reason: reason || reasonFor(riskBand, vis, validAt),
       source: vis == null ? 'none' : 'Open-Meteo hourly (SIMULATED)',
       forecastValidAt: vis == null ? null : validAt.toISOString(),
       retrievedAt,
+      modelProbability: null,
+      modelVersion: null,
     });
   }
   return { segments, total, durationMin, allPoints: points };
 }
 
-function assess(originId, destinationId, departureAt) {
-  if (!originId || !destinationId) throw new ApiError(400, 'Choose both an origin and a destination.');
-  if (originId === destinationId) throw new ApiError(400, 'Origin and destination must be different.');
-  const route = getRoute(originId, destinationId);
-  if (!route) throw new ApiError(422, 'This origin/destination pair is not a supported corridor yet.');
-  const dep = new Date(departureAt);
-  if (Number.isNaN(dep.getTime())) throw new ApiError(400, 'Departure time is not valid.');
-  if (dep.getTime() < Date.now() - 15 * 60000) throw new ApiError(400, 'Departure time must be in the future.');
+function geocode(text) {
+  const q = String(text || '').trim().toLowerCase();
+  if (!q) throw new ApiError(400, 'Location is required', 'BAD_REQUEST');
+  const hit = LOCATIONS.find((l) => l.aliases.includes(q) || l.name.toLowerCase() === q);
+  if (!hit) throw new ApiError(400, `Location not found: ${text}`, 'BAD_REQUEST');
+  return hit;
+}
+
+function requireAssessBody(body) {
+  const errors = {};
+  if (!body?.source?.trim()) errors.source = 'must not be blank';
+  if (!body?.destination?.trim()) errors.destination = 'must not be blank';
+  const dep = new Date(body?.departureAt);
+  if (!body?.departureAt || Number.isNaN(dep.getTime())) errors.departureAt = 'must not be null';
+  else if (dep.getTime() <= Date.now()) errors.departureAt = 'must be a future date';
+  if (Object.keys(errors).length) {
+    const e = new ApiError(400, 'Validation failed', 'VALIDATION_ERROR');
+    e.errors = errors;
+    throw e;
+  }
+  return dep;
+}
+
+// Mirrors AssessmentService.assess -> AssessmentResponse.
+function assess(body) {
+  const dep = requireAssessBody(body);
+  const o = geocode(body.source);
+  const de = geocode(body.destination);
+  if (o.id === de.id) throw new ApiError(400, 'Source and destination must be different', 'BAD_REQUEST');
+  const route = getRoute(o.id, de.id);
+  if (!route) throw new ApiError(400, 'Demo data only covers Delhi–Agra and Delhi–Jaipur (either direction).', 'BAD_REQUEST');
 
   const retrievedAt = new Date(Date.now() - 7 * 60000).toISOString();
-  const { segments, total, durationMin, allPoints } = buildSegments(route, departureAt, retrievedAt);
+  const { segments, total, durationMin, allPoints } = buildSegments(route, dep.toISOString(), retrievedAt);
   const summary = summarise(segments);
 
-  const comparisonOptions = [0, 60, 120].map((offset) => {
-    const d = toISTIso(new Date(dep.getTime() + offset * 60000));
-    const alt = buildSegments(route, d, retrievedAt);
-    const s = summarise(alt.segments);
-    const worst = [...alt.segments].sort((a, b) => (a.visibilityM ?? Infinity) - (b.visibilityM ?? Infinity))[0];
+  const comparisonOptions = [0, 1, 2].map((hour) => {
+    const d = new Date(dep.getTime() + hour * 3600000).toISOString();
+    const s = summarise(buildSegments(route, d, retrievedAt).segments);
     return {
       departureAt: d,
-      offsetMin: offset,
-      durationMin: alt.durationMin,
       estimatedHighExposureKm: s.estimatedHighExposureKm,
       moderateExposureKm: s.moderateExposureKm,
       unknownKm: s.unknownKm,
       coveragePct: s.coveragePct,
-      worstBand: s.worstBand,
-      worstSegmentId: worst?.visibilityM == null ? null : worst.id,
-      worstVisibilityM: worst?.visibilityM ?? null,
+      durationMin,
     };
   });
 
-  const ranked = comparisonOptions.every((c) => c.coveragePct >= 100);
-  if (ranked) {
-    [...comparisonOptions]
-      .sort((a, b) => a.estimatedHighExposureKm - b.estimatedHighExposureKm || a.moderateExposureKm - b.moderateExposureKm)
-      .forEach((c, i) => { c.rank = i + 1; });
-  } else {
-    comparisonOptions.forEach((c) => { c.rank = null; });
-  }
+  // Same rule as DepartureComparisonService: rank only when every window has full coverage.
+  const comparisonRankable = comparisonOptions.every((c) => c.unknownKm <= 0.000001 && c.coveragePct >= 99.999999);
+  const recommendedDepartureAt = comparisonRankable
+    ? [...comparisonOptions].sort((a, b) =>
+      a.estimatedHighExposureKm - b.estimatedHighExposureKm
+      || a.moderateExposureKm - b.moderateExposureKm
+      || a.departureAt.localeCompare(b.departureAt))[0].departureAt
+    : null;
 
-  const o = LOCATIONS.find((l) => l.id === originId);
-  const de = LOCATIONS.find((l) => l.id === destinationId);
   return {
-    originId,
-    destinationId,
-    originName: o.name,
-    destinationName: de.name,
-    departureAt: toISTIso(dep),
-    routeGeometry: { type: 'LineString', coordinates: toLonLat(allPoints) },
+    origin: { name: o.name, lat: o.lat, lon: o.lon },
+    destination: { name: de.name, lat: de.lat, lon: de.lon },
+    departureAt: dep.toISOString(),
+    generatedAt: new Date().toISOString(),
+    dataMode: 'MOCK',
+    assessmentMode: 'PROVIDER_ONLY',
+    geometry: { type: 'LineString', coordinates: toLonLat(allPoints) },
     distanceKm: +total.toFixed(1),
     durationMin,
     segments,
     summary,
     comparisonOptions,
-    comparisonRanked: ranked,
-    mode: 'PROVIDER_ONLY',
-    simulated: true,
-    generatedAt: new Date().toISOString(),
+    comparisonRankable,
+    recommendedDepartureAt,
   };
 }
 
-function journeyStatus(j) {
-  if (j.status === 'CANCELLED') return 'CANCELLED';
-  const end = new Date(j.assessment.departureAt).getTime() + j.assessment.durationMin * 60000;
-  if (Date.now() > end) return 'COMPLETED';
-  return j.status;
+// ---------- users (mock auth: password hashed with SHA-256 + salt, token = "mock.<userId>") ----------
+async function hashPassword(password, salt) {
+  const data = new TextEncoder().encode(`${salt}:${password}`);
+  const buf = await crypto.subtle.digest('SHA-256', data);
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-function journeySummary(j, db) {
+const userResponse = (u) => ({ id: u.id, name: u.name, email: u.email, role: 'USER', emailVerified: false });
+const authResponse = (u) => ({
+  token: `mock.${u.id}`, tokenType: 'Bearer', userId: u.id, name: u.name, email: u.email, emailVerified: false,
+});
+
+function currentUser(db, headers) {
+  const auth = headers?.Authorization || '';
+  const m = /^Bearer mock\.(.+)$/.exec(auth);
+  const user = m && db.users.find((u) => u.id === m[1]);
+  if (!user) throw new ApiError(401, 'Authentication required', 'UNAUTHORIZED');
+  return user;
+}
+
+// ---------- journeys ----------
+function journeyStatus(j) {
+  if (j.status === 'CANCELLED') return 'CANCELLED';
+  if (Date.now() > new Date(j.estimatedCompletionAt).getTime()) return 'COMPLETED';
+  return 'PLANNED';
+}
+
+// Mirrors JourneyResponse.
+function journeyResponse(j) {
   const status = journeyStatus(j);
   return {
     journeyId: j.journeyId,
-    originName: j.assessment.originName,
-    destinationName: j.assessment.destinationName,
-    departureAt: j.assessment.departureAt,
-    distanceKm: j.assessment.distanceKm,
+    source: j.source,
+    destination: j.destination,
+    departureAt: j.departureAt,
+    estimatedCompletionAt: j.estimatedCompletionAt,
     status,
     monitoringEnabled: j.monitoringEnabled && status === 'PLANNED',
-    emailSubscription: j.emailSubscription,
+    emailAlertsEnabled: j.emailAlertsEnabled,
     lastCheckedAt: j.lastCheckedAt,
-    summary: j.assessment.summary,
-    openAlerts: db.alerts.filter((a) => a.journeyId === j.journeyId && a.status === 'NEW').length,
+    worstBand: j.assessment.summary.worstBand,
+    coveragePct: j.assessment.summary.coveragePct,
+    dataMode: 'MOCK',
   };
 }
+const journeyDetail = (j) => ({ journey: journeyResponse(j), assessment: clone(j.assessment) });
 
-// ---------- endpoints ----------
-export const mockApi = {
-  async health() {
-    await wait(150);
-    return { status: 'UP', version: 'mock-0.1', weather: 'SIMULATED', inference: 'UNAVAILABLE', mock: true };
-  },
+function ownJourney(db, user, id) {
+  const j = db.journeys.find((x) => x.journeyId === id && x.userId === user.id);
+  if (!j) throw new ApiError(404, 'Journey not found', 'NOT_FOUND');
+  return j;
+}
 
-  async locations() {
-    await wait(150);
-    return clone(LOCATIONS);
-  },
+const publicAlert = ({ key, ...a }) => a; // eslint-disable-line no-unused-vars
 
-  async assess({ originId, destinationId, departureAt }) {
-    await wait();
-    return assess(originId, destinationId, departureAt);
-  },
+/**
+ * Deterministic replay of a scheduled recheck (mock only, labelled REPLAY in the UI).
+ * First run: one segment's forecast worsens by one band and one alert is recorded.
+ * Later runs: same forecast again, so the duplicate alert is suppressed.
+ */
+function replayRecheck(db, j) {
+  if (journeyStatus(j) !== 'PLANNED' || !j.monitoringEnabled) {
+    throw new ApiError(409, 'Monitoring is off for this journey, so no recheck runs.', 'CONFLICT');
+  }
+  const now = new Date().toISOString();
+  j.lastCheckedAt = now;
+  if (j.replayStep > 0) return { created: false, message: 'Recheck complete: forecast unchanged, duplicate alert suppressed.' };
 
-  async saveJourney({ originId, destinationId, departureAt, monitoringEnabled, alertEmail }) {
-    await wait();
-    const assessment = assess(originId, destinationId, departureAt);
-    const db = load();
-    const journeyId = `J-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
-    db.journeys.push({
-      journeyId,
-      status: 'PLANNED',
-      monitoringEnabled: !!monitoringEnabled,
-      emailSubscription: alertEmail ? 'PENDING_CONFIRMATION' : null,
-      createdAt: new Date().toISOString(),
-      lastCheckedAt: assessment.generatedAt,
-      replayStep: 0,
-      assessment,
+  const segs = j.assessment.segments;
+  const target = segs
+    .filter((s) => s.riskBand === 'MODERATE' || s.riskBand === 'LOWER')
+    .sort((a, b) => a.visibilityM - b.visibilityM)[0];
+  if (!target) return { created: false, message: 'Recheck complete: no segment can worsen further.' };
+
+  const previousBand = target.riskBand;
+  const newVis = previousBand === 'MODERATE' ? 150 : 600;
+  const newBand = bandFor(newVis);
+  Object.assign(target, {
+    visibilityM: newVis,
+    riskBand: newBand,
+    reason: `Updated forecast: visibility dropped to ${newVis} m near the estimated arrival time (REPLAY).`,
+    retrievedAt: now,
+  });
+  j.assessment.summary = summarise(segs);
+  j.replayStep = 1;
+
+  const key = `${j.journeyId}:${target.id}:${previousBand}->${newBand}`;
+  if (!db.alerts.some((a) => a.key === key)) {
+    db.alerts.push({
+      id: crypto.randomUUID(),
+      key,
+      journeyId: j.journeyId,
+      segmentId: target.id,
+      previousBand,
+      newBand,
+      createdAt: now,
+      status: 'UNREAD',
+      reason: `Forecast visibility on segment ${target.id} fell to ${newVis} m near the estimated arrival time.`,
+      source: 'Open-Meteo hourly (SIMULATED)',
+      dataMode: 'MOCK',
+      replay: true, // mock-only field
     });
-    save(db);
-    return { journeyId, status: 'PLANNED', monitoringEnabled: !!monitoringEnabled };
-  },
+  }
+  return { created: true, message: `Alert recorded: ${target.id} moved from ${previousBand} to ${newBand}.` };
+}
 
-  async listJourneys() {
-    await wait(300);
-    const db = load();
-    return db.journeys.map((j) => journeySummary(j, db));
-  },
-
-  async getJourney(id) {
-    await wait(300);
-    const db = load();
-    const j = db.journeys.find((x) => x.journeyId === id);
-    if (!j) throw new ApiError(404, 'Journey not found.');
-    return { ...journeySummary(j, db), assessment: clone(j.assessment) };
-  },
-
-  async patchJourney(id, patch) {
-    await wait(300);
-    const db = load();
-    const j = db.journeys.find((x) => x.journeyId === id);
-    if (!j) throw new ApiError(404, 'Journey not found.');
-    if (patch.status === 'CANCELLED') {
-      j.status = 'CANCELLED';
-      j.monitoringEnabled = false;
-    }
-    if (typeof patch.monitoringEnabled === 'boolean') j.monitoringEnabled = patch.monitoringEnabled;
-    save(db);
-    return journeySummary(j, db);
-  },
-
-  async journeyAlerts(id) {
-    await wait(200);
-    return load().alerts.filter((a) => a.journeyId === id);
-  },
-
-  async allAlerts() {
-    await wait(200);
-    const db = load();
-    return db.alerts.map((a) => {
-      const j = db.journeys.find((x) => x.journeyId === a.journeyId);
-      return { ...a, originName: j?.assessment.originName, destinationName: j?.assessment.destinationName };
-    });
-  },
-
-  async ackAlert(id) {
-    await wait(200);
-    const db = load();
-    const a = db.alerts.find((x) => x.id === id);
-    if (!a) throw new ApiError(404, 'Alert not found.');
-    a.status = 'ACKNOWLEDGED';
-    a.acknowledgedAt = new Date().toISOString();
-    save(db);
-    return a;
-  },
-
-  /**
-   * Deterministic replay of a scheduled recheck (mock only, always labelled REPLAY in the UI).
-   * First run: one segment's forecast worsens by one band and one alert is recorded.
-   * Later runs: same forecast again, so the duplicate alert is suppressed.
-   */
-  async replayRecheck(id) {
-    await wait();
-    const db = load();
-    const j = db.journeys.find((x) => x.journeyId === id);
-    if (!j) throw new ApiError(404, 'Journey not found.');
-    if (journeyStatus(j) !== 'PLANNED' || !j.monitoringEnabled) {
-      throw new ApiError(409, 'Monitoring is off for this journey, so no recheck runs.');
-    }
-    const now = new Date().toISOString();
-    j.lastCheckedAt = now;
-
-    if (j.replayStep > 0) {
-      save(db);
-      return { created: false, message: 'Recheck complete: forecast unchanged, duplicate alert suppressed.' };
-    }
-
-    const segs = j.assessment.segments;
-    const target = segs
-      .filter((s) => s.riskBand === 'MODERATE' || s.riskBand === 'LOWER')
-      .sort((a, b) => a.visibilityM - b.visibilityM)[0];
-    if (!target) {
-      save(db);
-      return { created: false, message: 'Recheck complete: no segment can worsen further.' };
-    }
-    const previousBand = target.riskBand;
-    const newVis = previousBand === 'MODERATE' ? 150 : 600;
-    const newBand = bandFor(newVis);
-    target.visibilityM = newVis;
-    target.riskBand = newBand;
-    target.reason = `Updated forecast: visibility dropped to ${newVis} m near the estimated arrival time (REPLAY).`;
-    target.retrievedAt = now;
-    j.assessment.summary = summarise(segs);
-    j.replayStep = 1;
-
-    const key = `${j.journeyId}:${target.id}:${previousBand}->${newBand}`;
-    if (!db.alerts.some((a) => a.key === key)) {
-      db.alerts.push({
-        id: `A-${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
-        key,
-        journeyId: j.journeyId,
-        segmentId: target.id,
-        segmentStartKm: target.startKm,
-        previousBand,
-        newBand,
-        createdAt: now,
-        status: 'NEW',
-        reason: `Forecast visibility near km ${Math.round(target.startKm)} fell to ${newVis} m.`,
-        source: 'Open-Meteo hourly (SIMULATED)',
-        replay: true,
-      });
-    }
-    save(db);
-    return { created: true, message: `Alert recorded: ${target.id} moved from ${previousBand} to ${newBand}.` };
-  },
+// ---------- router ----------
+const ROUTES_TABLE = [];
+const on = (method, pattern, handler) => {
+  const re = new RegExp(`^${pattern.replace(/:\w+/g, '([^/]+)')}$`);
+  ROUTES_TABLE.push({ method, re, handler });
 };
+
+on('GET', '/health', () => [200, { status: 'DEGRADED', version: 'mock-1.0', database: 'UP', ml: 'DEGRADED', weather: 'UNKNOWN' }]);
+
+on('POST', '/api/auth/register', async ({ db, body }) => {
+  const errors = {};
+  if (!body?.name?.trim()) errors.name = 'must not be blank';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body?.email || '')) errors.email = 'must be a well-formed email address';
+  if (!body?.password || body.password.length < 8 || body.password.length > 72) errors.password = 'size must be between 8 and 72';
+  if (Object.keys(errors).length) {
+    const e = new ApiError(400, 'Validation failed', 'VALIDATION_ERROR');
+    e.errors = errors;
+    throw e;
+  }
+  const email = body.email.trim().toLowerCase();
+  if (db.users.some((u) => u.email === email)) throw new ApiError(409, 'Email is already registered', 'CONFLICT');
+  const salt = crypto.randomUUID();
+  const user = { id: crypto.randomUUID(), name: body.name.trim(), email, salt, hash: await hashPassword(body.password, salt) };
+  db.users.push(user);
+  return [201, authResponse(user)];
+});
+
+on('POST', '/api/auth/login', async ({ db, body }) => {
+  const email = String(body?.email || '').trim().toLowerCase();
+  const user = db.users.find((u) => u.email === email);
+  if (!user || (await hashPassword(body?.password || '', user.salt)) !== user.hash) {
+    throw new ApiError(401, 'Invalid email or password', 'UNAUTHORIZED');
+  }
+  return [200, authResponse(user)];
+});
+
+on('GET', '/api/auth/me', ({ user }) => [200, userResponse(user())]);
+
+on('POST', '/api/journeys/assess', ({ body }) => [200, assess(body)]);
+
+on('POST', '/api/journeys', ({ db, user, body }) => {
+  const u = user();
+  const assessment = assess(body);
+  const j = {
+    journeyId: crypto.randomUUID(),
+    userId: u.id,
+    source: body.source.trim(),
+    destination: body.destination.trim(),
+    departureAt: assessment.departureAt,
+    estimatedCompletionAt: new Date(new Date(assessment.departureAt).getTime() + assessment.durationMin * 60000).toISOString(),
+    status: 'PLANNED',
+    monitoringEnabled: !!body.monitoringEnabled,
+    emailAlertsEnabled: !!body.emailAlertsEnabled,
+    lastCheckedAt: assessment.generatedAt,
+    replayStep: 0,
+    assessment,
+  };
+  db.journeys.push(j);
+  return [201, journeyDetail(j)];
+});
+
+on('GET', '/api/journeys', ({ db, user }) => {
+  const u = user();
+  return [200, db.journeys.filter((j) => j.userId === u.id).map(journeyResponse)];
+});
+
+on('GET', '/api/journeys/:id', ({ db, user, params: [id] }) => [200, journeyDetail(ownJourney(db, user(), id))]);
+
+on('PATCH', '/api/journeys/:id', ({ db, user, params: [id], body }) => {
+  const j = ownJourney(db, user(), id);
+  if (body?.status === 'CANCELLED') {
+    j.status = 'CANCELLED';
+    j.monitoringEnabled = false;
+  }
+  if (typeof body?.monitoringEnabled === 'boolean') j.monitoringEnabled = body.monitoringEnabled;
+  return [200, journeyDetail(j)];
+});
+
+on('GET', '/api/journeys/:id/alerts', ({ db, user, params: [id] }) => {
+  const j = ownJourney(db, user(), id);
+  return [200, db.alerts.filter((a) => a.journeyId === j.journeyId).map(publicAlert)];
+});
+
+on('PATCH', '/api/alerts/:id', ({ db, user, params: [id], body }) => {
+  const u = user();
+  if (body?.status !== 'ACKNOWLEDGED') throw new ApiError(400, 'Only alert acknowledgement is supported', 'BAD_REQUEST');
+  const a = db.alerts.find((x) => x.id === id);
+  if (!a || !db.journeys.some((j) => j.journeyId === a.journeyId && j.userId === u.id)) {
+    throw new ApiError(404, 'Alert not found', 'NOT_FOUND');
+  }
+  a.status = 'ACKNOWLEDGED';
+  return [200, publicAlert(a)];
+});
+
+// Mock-only endpoint: not on the real backend.
+on('POST', '/mock/journeys/:id/replay-recheck', ({ db, user, params: [id] }) => [200, replayRecheck(db, ownJourney(db, user(), id))]);
+
+/**
+ * Same contract as fetch-to-backend: returns { status, data }. Error bodies follow ErrorResponse.
+ */
+export async function mockRequest(method, path, body, headers = {}) {
+  await wait(path === '/health' ? 150 : LATENCY_MS);
+  const db = load();
+  const route = ROUTES_TABLE.find((r) => r.method === method && r.re.test(path));
+  try {
+    if (!route) throw new ApiError(404, `No endpoint ${method} ${path}`, 'NOT_FOUND');
+    const params = route.re.exec(path).slice(1).map(decodeURIComponent);
+    const [status, data] = await route.handler({ db, body: body ? clone(body) : undefined, params, user: () => currentUser(db, headers) });
+    save(db);
+    return { status, data: clone(data) };
+  } catch (e) {
+    if (!(e instanceof MockHttpError)) throw e;
+    return {
+      status: e.status,
+      data: {
+        status: e.status, code: e.code, message: e.message, requestId: crypto.randomUUID(),
+        timestamp: new Date().toISOString(), path, errors: e.errors || null,
+      },
+    };
+  }
+}

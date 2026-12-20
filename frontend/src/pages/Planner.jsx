@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api } from '../api/client.js';
+import { api, USE_MOCK } from '../api/client.js';
 import { Spinner, ErrorBox, Disclaimer } from '../components/ui.jsx';
 import { inputISTToIso, isoToInputIST, tomorrowAtIST } from '../lib/time.js';
 
@@ -8,8 +8,8 @@ export default function Planner() {
   const navigate = useNavigate();
   const [locations, setLocations] = useState(null);
   const [loadError, setLoadError] = useState(null);
-  const [originId, setOriginId] = useState('DEL');
-  const [destinationId, setDestinationId] = useState('AGR');
+  const [origin, setOrigin] = useState('New Delhi');
+  const [destination, setDestination] = useState('Agra');
   const [departure, setDeparture] = useState(isoToInputIST(tomorrowAtIST(6)));
   const [formError, setFormError] = useState('');
 
@@ -21,17 +21,19 @@ export default function Planner() {
 
   const submit = (e) => {
     e.preventDefault();
-    if (!originId || !destinationId) return setFormError('Choose both an origin and a destination.');
-    if (originId === destinationId) return setFormError('Origin and destination must be different.');
+    const o = origin.trim();
+    const d = destination.trim();
+    if (!o || !d) return setFormError('Enter both where you start and where you are going.');
+    if (o.toLowerCase() === d.toLowerCase()) return setFormError('Start and destination must be different.');
     if (!departure) return setFormError('Choose a departure date and time.');
     const iso = inputISTToIso(departure);
     if (new Date(iso).getTime() < Date.now() - 15 * 60000) return setFormError('Departure time must be in the future.');
     setFormError('');
-    navigate(`/results?${new URLSearchParams({ origin: originId, dest: destinationId, dep: iso })}`);
+    navigate(`/results?${new URLSearchParams({ origin: o, dest: d, dep: iso })}`);
   };
 
   const demo = () => {
-    navigate(`/results?${new URLSearchParams({ origin: 'DEL', dest: 'AGR', dep: tomorrowAtIST(6) })}`);
+    navigate(`/results?${new URLSearchParams({ origin: 'New Delhi', dest: 'Agra', dep: tomorrowAtIST(6) })}`);
   };
 
   return (
@@ -47,36 +49,39 @@ export default function Planner() {
       <form className="card form" onSubmit={submit} noValidate>
         <h2>Plan a journey</h2>
         {loadError && <ErrorBox error={loadError} onRetry={loadLocations} />}
-        {!locations && !loadError && <Spinner label="Loading supported locations" />}
+        {!locations && !loadError && <Spinner label="Loading place suggestions" />}
         {locations && (
           <>
+            <datalist id="place-suggestions">
+              {locations.map((l) => <option key={l.name} value={l.name} />)}
+            </datalist>
             <div className="form-row">
               <label>
                 <span>From</span>
-                <select value={originId} onChange={(e) => setOriginId(e.target.value)}>
-                  {locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-                </select>
+                <input list="place-suggestions" value={origin} onChange={(e) => setOrigin(e.target.value)} maxLength={150} placeholder="Town or city" autoComplete="off" />
               </label>
               <button
                 type="button"
                 className="btn btn-icon swap"
                 aria-label="Swap origin and destination"
-                onClick={() => { setOriginId(destinationId); setDestinationId(originId); }}
+                onClick={() => { setOrigin(destination); setDestination(origin); }}
               >
                 ⇄
               </button>
               <label>
                 <span>To</span>
-                <select value={destinationId} onChange={(e) => setDestinationId(e.target.value)}>
-                  {locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-                </select>
+                <input list="place-suggestions" value={destination} onChange={(e) => setDestination(e.target.value)} maxLength={150} placeholder="Town or city" autoComplete="off" />
               </label>
             </div>
             <label>
               <span>Departure (IST)</span>
               <input type="datetime-local" value={departure} onChange={(e) => setDeparture(e.target.value)} required />
             </label>
-            <p className="muted small">Supported corridors for the demo: Delhi–Agra and Delhi–Jaipur, either direction.</p>
+            <p className="muted small">
+              {USE_MOCK
+                ? 'Demo data covers Delhi–Agra and Delhi–Jaipur, either direction.'
+                : 'Type any town or city in India. FogGuard looks it up and plans the road route.'}
+            </p>
             {formError && <p className="field-error" role="alert">{formError}</p>}
             <div className="form-actions">
               <button type="submit" className="btn btn-primary">Assess route</button>
