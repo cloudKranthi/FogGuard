@@ -1,0 +1,384 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  FogGuard hackathon demo stack. One CloudFront distribution serves the React frontend
+  from a private S3 bucket and proxies /api/* and /health to a single EC2 instance that runs the FastAPI ML model on loopback and
+  builds and runs the Spring Boot backend with a local PostgreSQL. SNS topic for alerts.
+
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+  com.aws.cloudformation.Context:
+    why: >-
+      Single-instance demo for a hackathon on a small credit budget. One HTTPS origin
+      (CloudFront) avoids mixed content and keeps the API same-site for the SPA.
+    must:
+      - Backend port 8080 is reachable only from the CloudFront origin-facing prefix list.
+      - No secrets in this template; the instance generates DB and JWT secrets at boot.
+
+Parameters:
+  RepoUrl:
+    Type: String
+    Default: https://github.com/cloudKranthi/FogGuard.git
+  RepoBranch:
+    Type: String
+    Default: main
+  InstanceType:
+    Type: String
+    Default: t3.small
+    AllowedValues: [t3.small, t3.medium]
+  CloudFrontPrefixListId:
+    Type: String
+    Description: Managed prefix list com.amazonaws.global.cloudfront.origin-facing in this Region.
+  LatestAmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+
+Resources:
+  SiteBucket:
+    Type: AWS::S3::Bucket
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Holds the built frontend (vite dist). Rebuildable from git, so no Retain.
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      VersioningConfiguration:
+        Status: Enabled
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+
+  SiteBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref SiteBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowCloudFrontRead
+            Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource: !Sub "${SiteBucket.Arn}/*"
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub "arn:aws:cloudfront::${AWS::AccountId}:distribution/${Distribution}"
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource:
+              - !GetAtt SiteBucket.Arn
+              - !Sub "${SiteBucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  SiteOac:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub "${AWS::StackName}-site-oac"
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  SpaRewriteFunction:
+    Type: AWS::CloudFront::Function
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: >-
+          SPA fallback on the S3 behavior only. Custom error responses would also rewrite
+          API 403/404s into index.html, so they are not used.
+    Properties:
+      Name: !Sub "${AWS::StackName}-spa-rewrite"
+      AutoPublish: true
+      FunctionConfig:
+        Comment: Rewrite extensionless paths to index.html
+        Runtime: cloudfront-js-2.0
+      FunctionCode: |
+        function handler(event) {
+          var r = event.request;
+          if (r.uri.indexOf('.') === -1) { r.uri = '/index.html'; }
+          return r;
+        }
+
+  ApiCachePolicy:
+    Type: AWS::CloudFront::CachePolicy
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: >-
+          Authorization must reach the backend (JWT). It can only be forwarded via the
+          cache key, which needs MaxTTL > 0. Spring Security sends no-store, so nothing caches.
+    Properties:
+      CachePolicyConfig:
+        Name: !Sub "${AWS::StackName}-api"
+        MinTTL: 0
+        DefaultTTL: 0
+        MaxTTL: 1
+        ParametersInCacheKeyAndForwardedToOrigin:
+          EnableAcceptEncodingGzip: true
+          EnableAcceptEncodingBrotli: true
+          HeadersConfig:
+            HeaderBehavior: whitelist
+            Headers: [Authorization]
+          QueryStringsConfig:
+            QueryStringBehavior: all
+          CookiesConfig:
+            CookieBehavior: none
+
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: !Sub "${AWS::StackName} frontend and API"
+        PriceClass: PriceClass_200
+        HttpVersion: http2and3
+        DefaultRootObject: index.html
+        Origins:
+          - Id: site
+            DomainName: !GetAtt SiteBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt SiteOac.Id
+            S3OriginConfig:
+              OriginAccessIdentity: ""
+          - Id: api
+            DomainName: !GetAtt AppServer.PublicDnsName
+            CustomOriginConfig:
+              HTTPPort: 8080
+              OriginProtocolPolicy: http-only
+              OriginReadTimeout: 60
+        DefaultCacheBehavior:
+          TargetOriginId: site
+          ViewerProtocolPolicy: redirect-to-https
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6 # Managed-CachingOptimized
+          Compress: true
+          FunctionAssociations:
+            - EventType: viewer-request
+              FunctionARN: !GetAtt SpaRewriteFunction.FunctionMetadata.FunctionARN
+        CacheBehaviors:
+          - PathPattern: /api/*
+            TargetOriginId: api
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+            CachePolicyId: !Ref ApiCachePolicy
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac # Managed-AllViewerExceptHostHeader
+            Compress: true
+          - PathPattern: /health
+            TargetOriginId: api
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD]
+            CachePolicyId: !Ref ApiCachePolicy
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+        ViewerCertificate:
+          CloudFrontDefaultCertificate: true
+
+  BackendSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Metadata:
+      com.aws.cloudformation.Context:
+        must:
+          - Never open 8080 to 0.0.0.0/0. No SSH; use SSM Session Manager.
+    Properties:
+      GroupDescription: FogGuard backend - 8080 from CloudFront origin-facing only
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 8080
+          ToPort: 8080
+          SourcePrefixListId: !Ref CloudFrontPrefixListId
+          Description: CloudFront origin-facing
+
+  AlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      DisplayName: FogGuard alerts
+      KmsMasterKeyId: alias/aws/sns
+
+  BackendRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+      Policies:
+        - PolicyName: publish-alerts
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: sns:Publish
+                Resource: !Ref AlertsTopic
+
+  BackendInstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref BackendRole]
+
+  BackendLaunchTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateData:
+        MetadataOptions:
+          HttpTokens: required
+          HttpEndpoint: enabled
+        BlockDeviceMappings:
+          - DeviceName: /dev/xvda
+            Ebs:
+              VolumeSize: 30
+              VolumeType: gp3
+              Encrypted: true
+              DeleteOnTermination: true
+
+  AppServer:
+    Type: AWS::EC2::Instance
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: >-
+          Builds the backend from git at boot (no container registry needed) and runs
+          PostgreSQL locally. Demo data lives on this instance's disk only.
+        must:
+          - DB password and JWT secret are generated on the instance into /etc/fogguard.env (root only).
+    CreationPolicy:
+      ResourceSignal:
+        Timeout: PT25M
+    Properties:
+      ImageId: !Ref LatestAmiId
+      InstanceType: !Ref InstanceType
+      IamInstanceProfile: !Ref BackendInstanceProfile
+      SecurityGroupIds: [!GetAtt BackendSecurityGroup.GroupId]
+      LaunchTemplate:
+        LaunchTemplateId: !Ref BackendLaunchTemplate
+        Version: !GetAtt BackendLaunchTemplate.LatestVersionNumber
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-backend"
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -euxo pipefail
+          exec > /var/log/fogguard-setup.log 2>&1
+          fail() { /opt/aws/bin/cfn-signal -e 1 --stack ${AWS::StackName} --resource AppServer --region ${AWS::Region} || true; }
+          trap fail ERR
+
+          # 2 GB swap: Maven build + JVM + Postgres on 2 GB RAM
+          fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+          echo '/swapfile none swap sw 0 0' >> /etc/fstab
+
+          dnf install -y java-21-amazon-corretto-devel git postgresql16-server aws-cfn-bootstrap python3.11 python3.11-pip
+
+          # PostgreSQL, local only, password auth
+          postgresql-setup --initdb
+          sed -i -E 's/^(host.*)(ident)$/\1scram-sha-256/' /var/lib/pgsql/data/pg_hba.conf
+          systemctl enable --now postgresql
+          DBPASS=$(openssl rand -hex 24)
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE USER fogguard WITH PASSWORD '$DBPASS';"
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE DATABASE fogguard_db OWNER fogguard;"
+
+          useradd --system --home /opt/fogguard --shell /sbin/nologin fogguard
+          git clone --depth 1 --branch ${RepoBranch} ${RepoUrl} /opt/fogguard/src
+          cd /opt/fogguard/src/backend
+          # Workaround: main's application.yaml repeats the app.aws key (SnakeYAML refuses to
+          # start). The second block only repeats region and sns.topic-arn, so drop it.
+          python3 - <<'PY'
+          p = 'src/main/resources/application.yaml'
+          lines = open(p).read().split('\n')
+          idx = [i for i, l in enumerate(lines) if l.rstrip() == '  aws:']
+          if len(idx) > 1:
+              s = idx[1]; e = s + 1
+              while e < len(lines) and (lines[e].startswith('   ') or not lines[e].strip()):
+                  e += 1
+              del lines[s:e]
+              open(p, 'w').write('\n'.join(lines))
+              print('removed duplicate app.aws block')
+          PY
+          chmod +x mvnw
+          HOME=/root ./mvnw -q -B -DskipTests package
+          cp target/*.jar /opt/fogguard/app.jar
+
+          # ML service (FastAPI). Loopback only: the backend is its only client.
+          python3.11 -m venv /opt/fogguard/mlvenv
+          /opt/fogguard/mlvenv/bin/pip install -q --no-cache-dir -r /opt/fogguard/src/ml/requirements.txt
+          chown -R fogguard:fogguard /opt/fogguard
+
+          umask 077
+          cat > /etc/fogguard.env <<EOF
+          DB_URL=jdbc:postgresql://localhost:5432/fogguard_db
+          DB_USERNAME=fogguard
+          DB_PASSWORD=$DBPASS
+          JWT_SECRET=$(openssl rand -base64 48 | tr -d '\n')
+          AWS_REGION=${AWS::Region}
+          SNS_TOPIC_ARN=${AlertsTopic}
+          FRONTEND_ORIGIN=http://localhost:5173
+          ML_BASE_URL=http://127.0.0.1:8000
+          EOF
+          chmod 600 /etc/fogguard.env
+
+          cat > /etc/systemd/system/fogguard-ml.service <<'EOF'
+          [Unit]
+          Description=FogGuard ML model service
+          After=network-online.target
+          [Service]
+          User=fogguard
+          WorkingDirectory=/opt/fogguard/src/ml
+          Environment=OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 PYTHONUNBUFFERED=1 LOG_LEVEL=INFO ALLOW_STUB=false
+          ExecStart=/opt/fogguard/mlvenv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1
+          Restart=always
+          RestartSec=5
+          [Install]
+          WantedBy=multi-user.target
+          EOF
+
+          cat > /etc/systemd/system/fogguard.service <<'EOF'
+          [Unit]
+          Description=FogGuard backend
+          After=network-online.target postgresql.service
+          Requires=postgresql.service
+          [Service]
+          User=fogguard
+          EnvironmentFile=/etc/fogguard.env
+          ExecStart=/usr/bin/java -Xms256m -Xmx768m -jar /opt/fogguard/app.jar
+          Restart=always
+          RestartSec=5
+          [Install]
+          WantedBy=multi-user.target
+          EOF
+          systemctl daemon-reload
+          systemctl enable --now fogguard-ml
+          systemctl enable --now fogguard
+
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8000/health && curl -fsS http://localhost:8080/health; then
+              /opt/aws/bin/cfn-signal -e 0 --stack ${AWS::StackName} --resource AppServer --region ${AWS::Region}
+              exit 0
+            fi
+            sleep 5
+          done
+          journalctl -u fogguard --no-pager | tail -100
+          fail
+          exit 1
+
+Outputs:
+  SiteUrl:
+    Value: !Sub "https://${Distribution.DomainName}"
+  DistributionId:
+    Value: !Ref Distribution
+  SiteBucketName:
+    Value: !Ref SiteBucket
+  AppServerId:
+    Value: !Ref AppServer
+  AlertsTopicArn:
+    Value: !Ref AlertsTopic
