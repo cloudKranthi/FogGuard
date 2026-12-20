@@ -10,12 +10,12 @@ const fmtTime = new Intl.DateTimeFormat('en-IN', {
 });
 
 export function formatIST(iso) {
-  if (!iso) return '–';
+  if (!iso || Number.isNaN(new Date(iso).getTime())) return '–';
   return `${fmtFull.format(new Date(iso))} IST`;
 }
 
 export function formatTimeIST(iso) {
-  if (!iso) return '–';
+  if (!iso || Number.isNaN(new Date(iso).getTime())) return '–';
   return fmtTime.format(new Date(iso));
 }
 
@@ -52,8 +52,9 @@ export function tomorrowAtIST(hour = 6) {
 }
 
 export function minutesAgo(iso) {
-  if (!iso) return null;
-  return Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  const t = iso ? new Date(iso).getTime() : NaN;
+  if (Number.isNaN(t)) return null;
+  return Math.max(0, Math.round((Date.now() - t) / 60000));
 }
 
 export function formatAge(iso) {

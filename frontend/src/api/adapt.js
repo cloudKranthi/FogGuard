@@ -9,6 +9,9 @@ const worstOf = (o) => {
   return 'LOWER';
 };
 
+// Unknown never means low: if any km is unknown, a LOWER worst band is shown as UNKNOWN.
+const safeBand = (band, unknownKm) => (band === 'LOWER' && unknownKm > 0 ? 'UNKNOWN' : band);
+
 const sameInstant = (a, b) => a != null && b != null && new Date(a).getTime() === new Date(b).getTime();
 
 /** AssessmentResponse -> assessment view model */
@@ -26,7 +29,7 @@ export function adaptAssessment(r) {
   const comparisonOptions = (r.comparisonOptions || []).map((o) => ({
     ...o,
     offsetMin: Math.round((new Date(o.departureAt).getTime() - dep) / 60000),
-    worstBand: worstOf(o),
+    worstBand: o.worstBand ? safeBand(o.worstBand, o.unknownKm) : worstOf(o),
     recommended: !!r.comparisonRankable && sameInstant(o.departureAt, r.recommendedDepartureAt),
   }));
   return {
@@ -38,7 +41,7 @@ export function adaptAssessment(r) {
     distanceKm: r.distanceKm,
     durationMin: r.durationMin,
     segments,
-    summary: r.summary,
+    summary: r.summary && { ...r.summary, worstBand: safeBand(r.summary.worstBand, r.summary.unknownKm) },
     comparisonOptions,
     comparisonRanked: !!r.comparisonRankable,
     recommendedDepartureAt: r.recommendedDepartureAt,
@@ -59,7 +62,10 @@ export function adaptJourney(j) {
     monitoringEnabled: j.monitoringEnabled,
     emailAlertsEnabled: j.emailAlertsEnabled,
     lastCheckedAt: j.lastCheckedAt,
-    summary: { worstBand: j.worstBand, coveragePct: j.coveragePct },
+    summary: {
+      worstBand: j.worstBand === 'LOWER' && j.coveragePct != null && j.coveragePct < 99.999999 ? 'UNKNOWN' : j.worstBand,
+      coveragePct: j.coveragePct,
+    },
     simulated: j.dataMode === 'MOCK',
   };
 }

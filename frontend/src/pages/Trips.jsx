@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { api, USE_MOCK } from '../api/client.js';
 import { resetMockData } from '../api/mock.js';
 import { BandChip, Spinner, ErrorBox } from '../components/ui.jsx';
@@ -23,17 +23,19 @@ export function MonitorBadge({ j }) {
 }
 
 export default function Trips() {
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
   const [trips, setTrips] = useState(null);
   const [error, setError] = useState(null);
 
   const load = () => {
     setError(null);
-    Promise.all([api.listJourneys(), api.allAlerts().catch(() => [])])
+    Promise.all([api.listJourneys(), api.allAlerts().catch(() => null)])
       .then(([t, alerts]) => {
         const unread = {};
-        alerts.filter((a) => a.isNew).forEach((a) => { unread[a.journeyId] = (unread[a.journeyId] || 0) + 1; });
-        setTrips(t.map((j) => ({ ...j, openAlerts: unread[j.journeyId] || 0 }))
+        (alerts || []).filter((a) => a.isNew).forEach((a) => { unread[a.journeyId] = (unread[a.journeyId] || 0) + 1; });
+        const alertsKnown = alerts != null && !alerts.partial;
+        setTrips(t.map((j) => ({ ...j, openAlerts: unread[j.journeyId] || 0, alertsKnown: alertsKnown || unread[j.journeyId] > 0 }))
           .sort((a, b) => new Date(a.departureAt) - new Date(b.departureAt)));
       })
       .catch(setError);
@@ -78,7 +80,10 @@ export default function Trips() {
                     <Link to={`/trips/${j.journeyId}`} className="trip-link">
                       {j.originName} → {j.destinationName}
                     </Link>
-                    <span className="mono muted small block">Trip {shortId(j.journeyId)}</span>
+                    <span className="mono muted small block">
+                      Trip {shortId(j.journeyId)}
+                      {j.simulated && <> <span className="badge badge-replay">SIMULATED</span></>}
+                    </span>
                   </td>
                   <td data-label="Departure" className="nowrap">{formatIST(j.departureAt)}</td>
                   <td data-label="Exposure"><BandChip value={j.summary?.worstBand} /></td>
@@ -87,7 +92,7 @@ export default function Trips() {
                   <td data-label="Alerts">
                     {j.openAlerts > 0
                       ? <Link to="/alerts" className="badge badge-alert">{j.openAlerts} new</Link>
-                      : <span className="muted">None</span>}
+                      : j.alertsKnown ? <span className="muted">None</span> : <span className="muted">Unknown</span>}
                   </td>
                 </tr>
               ))}
@@ -102,7 +107,8 @@ export default function Trips() {
           onClick={() => {
             if (window.confirm('Delete all mock accounts, trips and alerts stored in this browser? You will be signed out.')) {
               resetMockData();
-              window.dispatchEvent(new Event('fogguard:auth-expired'));
+              logout();
+              navigate('/');
             }
           }}
         >

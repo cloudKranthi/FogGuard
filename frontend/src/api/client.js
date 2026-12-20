@@ -46,10 +46,17 @@ async function liveRequest(method, path, body, headers) {
     const text = await res.text();
     let data = null;
     if (text) {
-      try { data = JSON.parse(text); } catch { data = { message: text.slice(0, 200) }; }
+      try {
+        data = JSON.parse(text);
+      } catch {
+        // A 2xx with a non-JSON body (proxy page, HTML fallback) is not a valid answer.
+        if (res.ok) throw new ApiError(res.status, 'Unexpected response from the server.');
+        data = { message: text.slice(0, 200) };
+      }
     }
     return { status: res.status, data };
   } catch (e) {
+    if (e instanceof ApiError) throw e;
     if (e.name === 'AbortError') throw new ApiError(0, 'The server took too long to respond. Try again.');
     throw new ApiError(0, 'Cannot reach the FogGuard server. Check your connection and try again.');
   } finally {
@@ -75,6 +82,19 @@ async function http(method, path, body, { auth = true } = {}) {
 
 const id = (x) => encodeURIComponent(x);
 
+// Invalid dates become a rejected promise (not a synchronous RangeError) so screens can show them.
+function toUtcIso(value) {
+  const t = new Date(value).getTime();
+  if (!value || Number.isNaN(t)) throw new ApiError(0, 'Pick a valid departure date and time.');
+  return new Date(t).toISOString();
+}
+
+function session(res) {
+  if (!res?.token) throw new ApiError(0, 'Unexpected response from the server.');
+  setToken(res.token);
+  return { id: res.userId, name: res.name, email: res.email, emailVerified: res.emailVerified };
+}
+
 export const api = {
   health: () => http('GET', '/health', null, { auth: false }),
 
@@ -87,28 +107,23 @@ export const api = {
 
   // ---- auth ----
   async login(email, password) {
-    const res = await http('POST', '/api/auth/login', { email, password }, { auth: false });
-    setToken(res.token);
-    return { id: res.userId, name: res.name, email: res.email, emailVerified: res.emailVerified };
+    return session(await http('POST', '/api/auth/login', { email, password }, { auth: false }));
   },
   async register(name, email, password) {
-    const res = await http('POST', '/api/auth/register', { name, email, password }, { auth: false });
-    setToken(res.token);
-    return { id: res.userId, name: res.name, email: res.email, emailVerified: res.emailVerified };
+    return session(await http('POST', '/api/auth/register', { name, email, password }, { auth: false }));
   },
   me: () => http('GET', '/api/auth/me'),
   logout: () => setToken(null),
 
   // ---- assessment (public) ----
-  assess: ({ source, destination, departureAt }) =>
-    http('POST', '/api/journeys/assess', { source, destination, departureAt: new Date(departureAt).toISOString() }, { auth: false })
-      .then(adaptAssessment),
+  assess: async ({ source, destination, departureAt }) =>
+    adaptAssessment(await http('POST', '/api/journeys/assess', { source, destination, departureAt: toUtcIso(departureAt) }, { auth: false })),
 
   // ---- journeys (signed in) ----
-  saveJourney: ({ source, destination, departureAt, monitoringEnabled, emailAlertsEnabled }) =>
-    http('POST', '/api/journeys', {
-      source, destination, departureAt: new Date(departureAt).toISOString(), monitoringEnabled, emailAlertsEnabled,
-    }).then(adaptJourneyDetail),
+  saveJourney: async ({ source, destination, departureAt, monitoringEnabled, emailAlertsEnabled }) =>
+    adaptJourneyDetail(await http('POST', '/api/journeys', {
+      source, destination, departureAt: toUtcIso(departureAt), monitoringEnabled, emailAlertsEnabled,
+    })),
   listJourneys: () => http('GET', '/api/journeys').then((list) => list.map(adaptJourney)),
   getJourney: (jid) => http('GET', `/api/journeys/${id(jid)}`).then(adaptJourneyDetail),
   patchJourney: (jid, patch) => http('PATCH', `/api/journeys/${id(jid)}`, patch).then(adaptJourneyDetail),
@@ -116,12 +131,17 @@ export const api = {
   // ---- alerts (signed in) ----
   journeyAlerts: (jid) => http('GET', `/api/journeys/${id(jid)}/alerts`).then((list) => list.map((a) => adaptAlert(a))),
   // No global alerts endpoint on the backend: gather alerts per journey.
+  // One failing journey does not hide the others; `partial` says some could not be loaded.
   async allAlerts() {
     const journeys = await api.listJourneys();
-    const lists = await Promise.all(
+    const results = await Promise.allSettled(
       journeys.map((j) => http('GET', `/api/journeys/${id(j.journeyId)}/alerts`).then((list) => list.map((a) => adaptAlert(a, j)))),
     );
-    return lists.flat();
+    const failed = results.filter((r) => r.status === 'rejected');
+    if (failed.length && failed.length === results.length) throw failed[0].reason;
+    const alerts = results.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
+    alerts.partial = failed.length > 0;
+    return alerts;
   },
   ackAlert: (aid) => http('PATCH', `/api/alerts/${id(aid)}`, { status: 'ACKNOWLEDGED' }).then((a) => adaptAlert(a)),
 

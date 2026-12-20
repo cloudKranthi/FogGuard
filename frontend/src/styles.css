@@ -77,7 +77,7 @@ main { min-height: 70vh; }
 }
 .btn:disabled { opacity: 0.55; cursor: not-allowed; }
 .btn:focus-visible, select:focus-visible, input:focus-visible, tr:focus-visible, .seg-toggle button:focus-visible {
-  outline: 3px solid #5eead4; outline-offset: 2px;
+  outline: 3px solid #0f766e; outline-offset: 2px; box-shadow: 0 0 0 2px #fff;
 }
 .btn-primary { background: var(--teal); color: #fff; }
 .btn-primary:hover:not(:disabled) { background: #0b5f58; }
@@ -144,7 +144,7 @@ select, input[type='datetime-local'], input[type='email'], input[type='text'], i
 .stat-value { font-size: 1.3rem; font-weight: 700; color: var(--navy); font-variant-numeric: tabular-nums; }
 
 .map-section { display: grid; grid-template-columns: 1fr 260px; gap: 1rem; }
-.map-wrap { border-radius: var(--radius); overflow: hidden; border: 1px solid var(--line); box-shadow: var(--shadow); }
+.map-wrap { position: relative; isolation: isolate; z-index: 0; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--line); box-shadow: var(--shadow); }
 .map { height: 460px; width: 100%; }
 .legend { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem; display: grid; gap: 0.6rem; align-content: start; font-size: 0.9rem; box-shadow: var(--shadow); }
 .legend-item { display: flex; gap: 0.6rem; align-items: center; }

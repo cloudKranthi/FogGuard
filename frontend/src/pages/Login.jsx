@@ -6,6 +6,17 @@ import { ErrorBox } from '../components/ui.jsx';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+// Only allow redirects inside this app. Resolving against our origin also catches /\evil.com tricks.
+function safeNext(raw) {
+  if (!raw || !raw.startsWith('/')) return '/trips';
+  try {
+    const u = new URL(raw, window.location.origin);
+    return u.origin === window.location.origin ? u.pathname + u.search + u.hash : '/trips';
+  } catch {
+    return '/trips';
+  }
+}
+
 export default function Login() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
@@ -19,8 +30,7 @@ export default function Login() {
   const [busy, setBusy] = useState(false);
 
   // Only allow redirects inside this app.
-  const rawNext = params.get('next') || '/trips';
-  const next = rawNext.startsWith('/') && !rawNext.startsWith('//') ? rawNext : '/trips';
+  const next = safeNext(params.get('next'));
 
   if (status === 'in') return <Navigate to={next} replace />;
 
@@ -32,7 +42,10 @@ export default function Login() {
     if (isRegister && !name.trim()) return setFormError('Enter your name.');
     if (!EMAIL_RE.test(email.trim())) return setFormError('Enter a valid email address.');
     if (!password) return setFormError('Enter your password.');
-    if (isRegister && (password.length < 8 || password.length > 72)) return setFormError('Password must be 8 to 72 characters.');
+    // The server hashes with BCrypt, which stops at 72 bytes (accented letters and emoji use several).
+    if (isRegister && (password.length < 8 || new TextEncoder().encode(password).length > 72)) {
+      return setFormError('Password must be 8 to 72 characters (fewer if it has accented letters or emoji).');
+    }
     setFormError('');
     setBusy(true);
     try {

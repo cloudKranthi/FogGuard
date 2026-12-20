@@ -18,14 +18,22 @@ export default function TripDetail() {
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null);
+  const [alertsFailed, setAlertsFailed] = useState(false);
 
   const load = useCallback(() => {
     setError(null);
-    Promise.all([api.getJourney(id), api.journeyAlerts(id)])
-      .then(([t, al]) => { setTrip(t); setAlerts(al.sort((a, b) => b.createdAt.localeCompare(a.createdAt))); })
+    return Promise.all([
+      api.getJourney(id),
+      api.journeyAlerts(id).then((al) => ({ ok: true, al }), () => ({ ok: false, al: [] })),
+    ])
+      .then(([t, { ok, al }]) => {
+        setTrip(t);
+        setAlertsFailed(!ok);
+        setAlerts(al.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)));
+      })
       .catch(setError);
   }, [id]);
-  useEffect(load, [load]);
+  useEffect(() => { load(); }, [load]);
 
   const act = async (fn, okMsg) => {
     setBusy(true);
@@ -33,7 +41,7 @@ export default function TripDetail() {
     try {
       const res = await fn();
       setNotice({ kind: 'ok', text: res?.message || okMsg });
-      load();
+      await load();
       window.dispatchEvent(new Event('fogguard:alerts-changed'));
     } catch (e) {
       setNotice({ kind: 'err', text: e.message });
@@ -103,6 +111,7 @@ export default function TripDetail() {
         )}
       </section>
 
+      {alertsFailed && <p className="note">Alerts for this trip could not be loaded. <button className="btn btn-link" onClick={load}>Retry</button></p>}
       {alerts.length > 0 && (
         <section className="card">
           <h2>Alerts for this trip</h2>
@@ -117,7 +126,11 @@ export default function TripDetail() {
       <h2 className="section-title">Current assessment</h2>
       <AssessmentView a={a} highlightSegmentId={highlight} />
       <p className="muted small">
-        To compare a different departure time, <Link to={`/results?${new URLSearchParams({ origin: trip.originName, dest: trip.destinationName, dep: a.departureAt })}`}>reassess this route</Link>.
+        To compare a different departure time,{' '}
+        <Link to={new Date(a.departureAt).getTime() > Date.now()
+          ? `/results?${new URLSearchParams({ origin: trip.originName, dest: trip.destinationName, dep: a.departureAt })}`
+          : `/?${new URLSearchParams({ origin: trip.originName, dest: trip.destinationName })}`}
+        >reassess this route</Link>.
       </p>
       <Disclaimer />
     </div>

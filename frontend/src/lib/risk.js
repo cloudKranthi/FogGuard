@@ -24,7 +24,8 @@ export function formatVisibility(m) {
 
 export function formatDuration(min) {
   if (min == null) return '–';
-  const h = Math.floor(min / 60);
-  const m = Math.round(min % 60);
+  const total = Math.round(min);
+  const h = Math.floor(total / 60);
+  const m = total % 60;
   return h ? `${h} h ${m} min` : `${m} min`;
 }

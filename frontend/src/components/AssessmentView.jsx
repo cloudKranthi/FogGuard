@@ -96,7 +96,7 @@ export function ComparisonCards({ options, ranked, currentDepartureAt, onPick })
           return (
             <article key={c.departureAt} className={`compare-card ${best ? 'compare-best' : ''} ${current ? 'compare-current' : ''}`}>
               <header>
-                <span className="compare-offset">{c.offsetMin ? `+${Math.round(c.offsetMin / 6) / 10} h` : 'Original'}</span>
+                <span className="compare-offset">{c.offsetMin ? `+${Math.round(c.offsetMin / 6) / 10} h` : 'Selected time'}</span>
                 {best && <span className="rank rank-best">Lowest exposure</span>}
               </header>
               <p className="compare-time">Depart {formatIST(c.departureAt)}</p>
@@ -125,14 +125,17 @@ export function ComparisonCards({ options, ranked, currentDepartureAt, onPick })
 export default function AssessmentView({ a, onPickWindow, highlightSegmentId }) {
   const [selected, setSelected] = useState(highlightSegmentId || null);
   useEffect(() => { if (highlightSegmentId) setSelected(highlightSegmentId); }, [highlightSegmentId]);
-  const latestRetrieved = a.segments.map((s) => s.retrievedAt).filter(Boolean).sort().pop();
+  // Age of the oldest segment forecast, so one stale segment is not hidden by fresh ones.
+  const oldestRetrieved = a.segments
+    .map((s) => s.retrievedAt).filter(Boolean)
+    .sort((x, y) => new Date(x) - new Date(y))[0];
 
   return (
     <>
       <div className="route-meta">
         <span><strong>{formatKm(a.distanceKm)}</strong> · about {formatDuration(a.durationMin)}</span>
         <span>Departs {formatIST(a.departureAt)}</span>
-        <ForecastAge retrievedAt={latestRetrieved} stale={a.stale} />
+        <ForecastAge retrievedAt={oldestRetrieved} stale={a.stale} />
         <span className="muted">Assessed {formatIST(a.generatedAt)}</span>
         {a.simulated && <span className="badge badge-replay">SIMULATED data</span>}
         {a.mode === 'PROVIDER_ONLY' && <span className="badge badge-off">Forecast rules only (no ML)</span>}
@@ -156,7 +159,7 @@ export default function AssessmentView({ a, onPickWindow, highlightSegmentId }) 
       {a.comparisonOptions?.length > 0 && (
         <section className="card">
           <h2>Compare departure windows</h2>
-          <p className="muted small">Same route, departing at the original time, 1 hour later and 2 hours later.</p>
+          <p className="muted small">Same route, departing at the selected time, 1 hour later and 2 hours later.</p>
           <ComparisonCards
             options={a.comparisonOptions}
             ranked={a.comparisonRanked}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client.js';
 import { BandChip, Spinner, ErrorBox } from '../components/ui.jsx';
@@ -39,12 +39,21 @@ export default function Alerts() {
   const [alerts, setAlerts] = useState(null);
   const [error, setError] = useState(null);
   const [filter, setFilter] = useState('UNREAD');
+  const [partial, setPartial] = useState(false);
+  const seq = useRef(0);
 
   const load = useCallback(() => {
     setError(null);
-    api.allAlerts().then((a) => setAlerts(a.sort((x, y) => y.createdAt.localeCompare(x.createdAt)))).catch(setError);
+    const mine = ++seq.current; // only the newest request may update the list
+    api.allAlerts()
+      .then((a) => {
+        if (mine !== seq.current) return;
+        setPartial(!!a.partial);
+        setAlerts([...a].sort((x, y) => new Date(y.createdAt) - new Date(x.createdAt)));
+      })
+      .catch((e) => { if (mine === seq.current) setError(e); });
   }, []);
-  useEffect(load, [load]);
+  useEffect(() => { load(); }, [load]);
 
   const ack = async (id) => {
     try {
@@ -72,6 +81,7 @@ export default function Alerts() {
       </div>
 
       {error && <ErrorBox error={error} onRetry={load} />}
+      {partial && <p className="note">Some trips' alerts could not be loaded. <button className="btn btn-link" onClick={load}>Retry</button></p>}
       {!alerts && !error && <Spinner label="Loading alerts" />}
       {alerts && shown.length === 0 && (
         <div className="card empty">

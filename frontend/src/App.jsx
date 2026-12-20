@@ -12,7 +12,13 @@ import Login from './pages/Login.jsx';
 function useHealth() {
   const [health, setHealth] = useState(null);
   useEffect(() => {
-    api.health().then(setHealth).catch(() => setHealth({ status: 'DOWN' }));
+    let active = true;
+    const check = () => api.health()
+      .then((h) => { if (active) setHealth(h); })
+      .catch(() => { if (active) setHealth({ status: 'DOWN' }); });
+    check();
+    const timer = setInterval(check, 60000);
+    return () => { active = false; clearInterval(timer); };
   }, []);
   return health;
 }
@@ -22,10 +28,11 @@ function useNewAlertCount(signedIn) {
   const location = useLocation();
   useEffect(() => {
     if (!signedIn) { setCount(0); return undefined; }
-    const refresh = () => api.allAlerts().then((a) => setCount(a.filter((x) => x.isNew).length)).catch(() => {});
+    let active = true;
+    const refresh = () => api.allAlerts().then((a) => { if (active) setCount(a.filter((x) => x.isNew).length); }).catch(() => {});
     refresh();
     window.addEventListener('fogguard:alerts-changed', refresh);
-    return () => window.removeEventListener('fogguard:alerts-changed', refresh);
+    return () => { active = false; window.removeEventListener('fogguard:alerts-changed', refresh); };
   }, [location.pathname, signedIn]);
   return count;
 }
@@ -63,7 +70,7 @@ function StatusBanners({ health }) {
 function UserMenu() {
   const { status, user, logout } = useAuth();
   const navigate = useNavigate();
-  if (status === 'loading') return null;
+  if (status === 'loading' || status === 'error') return null;
   if (status === 'out') return <NavLink to="/login" className="nav-signin">Sign in</NavLink>;
   return (
     <span className="user-menu">

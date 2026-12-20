@@ -301,9 +301,25 @@ function assess(body) {
   };
 }
 
+// crypto.randomUUID / crypto.subtle exist only on https or localhost. A phone opening the
+// dev server by LAN IP has neither, so fall back to getRandomValues and a plain hash (mock only).
+function uuid() {
+  if (globalThis.crypto?.randomUUID) return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
 // ---------- users (mock auth: password hashed with SHA-256 + salt, token = "mock.<userId>") ----------
 async function hashPassword(password, salt) {
   const data = new TextEncoder().encode(`${salt}:${password}`);
+  if (!globalThis.crypto?.subtle) {
+    let h = 0x811c9dc5; // FNV-1a, mock-only fallback on insecure origins
+    for (const x of data) h = Math.imul(h ^ x, 0x01000193) >>> 0;
+    return `fnv-${h.toString(16)}`;
+  }
   const buf = await crypto.subtle.digest('SHA-256', data);
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
@@ -390,7 +406,7 @@ function replayRecheck(db, j) {
   const key = `${j.journeyId}:${target.id}:${previousBand}->${newBand}`;
   if (!db.alerts.some((a) => a.key === key)) {
     db.alerts.push({
-      id: crypto.randomUUID(),
+      id: uuid(),
       key,
       journeyId: j.journeyId,
       segmentId: target.id,
@@ -428,8 +444,8 @@ on('POST', '/api/auth/register', async ({ db, body }) => {
   }
   const email = body.email.trim().toLowerCase();
   if (db.users.some((u) => u.email === email)) throw new ApiError(409, 'Email is already registered', 'CONFLICT');
-  const salt = crypto.randomUUID();
-  const user = { id: crypto.randomUUID(), name: body.name.trim(), email, salt, hash: await hashPassword(body.password, salt) };
+  const salt = uuid();
+  const user = { id: uuid(), name: body.name.trim(), email, salt, hash: await hashPassword(body.password, salt) };
   db.users.push(user);
   return [201, authResponse(user)];
 });
@@ -451,7 +467,7 @@ on('POST', '/api/journeys', ({ db, user, body }) => {
   const u = user();
   const assessment = assess(body);
   const j = {
-    journeyId: crypto.randomUUID(),
+    journeyId: uuid(),
     userId: u.id,
     source: body.source.trim(),
     destination: body.destination.trim(),
@@ -477,6 +493,9 @@ on('GET', '/api/journeys/:id', ({ db, user, params: [id] }) => [200, journeyDeta
 
 on('PATCH', '/api/journeys/:id', ({ db, user, params: [id], body }) => {
   const j = ownJourney(db, user(), id);
+  if (journeyStatus(j) !== 'PLANNED') throw new ApiError(409, 'Completed or cancelled journeys cannot be updated', 'CONFLICT');
+  if (body?.status != null && body.status !== 'CANCELLED') throw new ApiError(400, 'Only cancellation is allowed', 'BAD_REQUEST');
+  if (body?.status == null && typeof body?.monitoringEnabled !== 'boolean') throw new ApiError(400, 'Nothing to update', 'BAD_REQUEST');
   if (body?.status === 'CANCELLED') {
     j.status = 'CANCELLED';
     j.monitoringEnabled = false;
@@ -522,7 +541,7 @@ export async function mockRequest(method, path, body, headers = {}) {
     return {
       status: e.status,
       data: {
-        status: e.status, code: e.code, message: e.message, requestId: crypto.randomUUID(),
+        status: e.status, code: e.code, message: e.message, requestId: uuid(),
         timestamp: new Date().toISOString(), path, errors: e.errors || null,
       },
     };

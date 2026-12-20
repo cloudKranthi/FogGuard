@@ -1,15 +1,16 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api, USE_MOCK } from '../api/client.js';
 import { Spinner, ErrorBox, Disclaimer } from '../components/ui.jsx';
 import { inputISTToIso, isoToInputIST, tomorrowAtIST } from '../lib/time.js';
 
 export default function Planner() {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
   const [locations, setLocations] = useState(null);
   const [loadError, setLoadError] = useState(null);
-  const [origin, setOrigin] = useState('New Delhi');
-  const [destination, setDestination] = useState('Agra');
+  const [origin, setOrigin] = useState(params.get('origin') || 'New Delhi');
+  const [destination, setDestination] = useState(params.get('dest') || 'Agra');
   const [departure, setDeparture] = useState(isoToInputIST(tomorrowAtIST(6)));
   const [formError, setFormError] = useState('');
 
@@ -27,7 +28,9 @@ export default function Planner() {
     if (o.toLowerCase() === d.toLowerCase()) return setFormError('Start and destination must be different.');
     if (!departure) return setFormError('Choose a departure date and time.');
     const iso = inputISTToIso(departure);
-    if (new Date(iso).getTime() < Date.now() - 15 * 60000) return setFormError('Departure time must be in the future.');
+    const t = new Date(iso).getTime();
+    if (Number.isNaN(t)) return setFormError('Choose a valid departure date and time.');
+    if (t <= Date.now()) return setFormError('Departure time must be in the future.');
     setFormError('');
     navigate(`/results?${new URLSearchParams({ origin: o, dest: d, dep: iso })}`);
   };

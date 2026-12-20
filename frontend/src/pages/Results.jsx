@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { api } from '../api/client.js';
+import { api, USE_MOCK } from '../api/client.js';
 import { useAuth } from '../auth.jsx';
 import AssessmentView from '../components/AssessmentView.jsx';
 import { Spinner, ErrorBox, Disclaimer } from '../components/ui.jsx';
@@ -29,7 +29,7 @@ export default function Results() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  if (!source || !destination || !departureAt) {
+  if (!source || !destination || !departureAt || Number.isNaN(new Date(departureAt).getTime())) {
     return (
       <div className="page">
         <ErrorBox error={{ message: 'No journey selected.' }}>
@@ -126,6 +126,12 @@ function SavePanel({ input, onSaved }) {
           <input type="checkbox" checked={wantEmail} onChange={(e) => setWantEmail(e.target.checked)} />
           <span>Also email me at <strong>{user?.email}</strong> when the forecast worsens</span>
         </label>
+      )}
+      {monitor && !USE_MOCK && (
+        <p className="muted small">
+          Prototype limit: email alerts only work for the address the FogGuard team set up for the demo. Other accounts
+          get in-app alerts only.
+        </p>
       )}
       {email && (
         <div className="email-box">
