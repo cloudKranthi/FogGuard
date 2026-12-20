@@ -27,13 +27,19 @@ app:
   jwt:
     secret: ${JWT_SECRET}
     expiration-ms: 86400000
+  aws:
+    region: ${AWS_REGION:ap-south-1}
+    monitoring:
+      interval-ms: ${MONITORING_INTERVAL_MS:1800000}
+      initial-delay-ms: ${MONITORING_INITIAL_DELAY_MS:60000}
+
+    sns:
+      topic-arn: ${SNS_TOPIC_ARN:}
+      recipient-email: ${SNS_RECIPIENT_EMAIL:}
+
 
   cors:
     allowed-origin: ${FRONTEND_ORIGIN:http://localhost:5173}
-
-  routing:
-    base-url: ${ROUTING_BASE_URL:https://api.openrouteservice.org}
-    api-key: ${ORS_API_KEY:}
 
   weather:
     base-url: ${WEATHER_BASE_URL:https://api.open-meteo.com}

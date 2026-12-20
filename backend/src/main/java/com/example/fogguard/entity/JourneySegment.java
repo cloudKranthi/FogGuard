@@ -73,4 +73,9 @@ public class JourneySegment {
     @Column(nullable = false)
     @Builder.Default
     private long worseningEpisode = 0L;
+    @Column(nullable = false)
+private double lat;
+
+@Column(nullable = false)
+private double lon;
 }

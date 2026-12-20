@@ -57,7 +57,7 @@ public class GeocodingService {
 
                     .uri(builder -> builder
 
-                            .path("/geocode/search")
+                            .path("/pelias/v1/search")
 
                             .queryParam("text", location.trim())
 
