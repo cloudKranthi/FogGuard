@@ -1,9 +1,9 @@
 // Visual mapping only. The backend is the source of truth for every band.
 export const BANDS = {
-  HIGH: { label: 'High exposure', short: 'High', color: '#c62828', range: 'below 200 m' },
-  MODERATE: { label: 'Moderate exposure', short: 'Moderate', color: '#e08600', range: '200 to 999 m' },
-  LOWER: { label: 'Lower exposure', short: 'Lower', color: '#2e7d32', range: '1,000 m or more' },
-  UNKNOWN: { label: 'Unknown', short: 'Unknown', color: '#7b8794', range: 'no forecast or expired' },
+  HIGH: { label: 'High exposure', short: 'High', color: '#FF8585', range: 'below 200 m' },
+  MODERATE: { label: 'Moderate exposure', short: 'Moderate', color: '#FFC15C', range: '200 to 999 m' },
+  LOWER: { label: 'Lower exposure', short: 'Lower', color: '#66DB9B', range: '1,000 m or more' },
+  UNKNOWN: { label: 'Unknown', short: 'Unknown', color: '#B5BFCA', range: 'no forecast or expired' },
 };
 
 export const BAND_ORDER = ['HIGH', 'MODERATE', 'UNKNOWN', 'LOWER'];

@@ -118,8 +118,8 @@ export function ComparisonCards({ options, ranked, currentDepartureAt, onPick })
               </header>
               <p className="compare-time">Depart {formatIST(c.departureAt)}</p>
               <dl>
-                <div><dt>High</dt><dd>{formatKm(c.estimatedHighExposureKm)}</dd></div>
-                <div><dt>Moderate</dt><dd>{formatKm(c.moderateExposureKm)}</dd></div>
+                <div><dt>High</dt><dd className={c.estimatedHighExposureKm > 0 ? "v-high" : undefined}>{formatKm(c.estimatedHighExposureKm)}</dd></div>
+                <div><dt>Moderate</dt><dd className={c.moderateExposureKm > 0 ? "v-moderate" : undefined}>{formatKm(c.moderateExposureKm)}</dd></div>
                 <div><dt>Unknown</dt><dd>{formatKm(c.unknownKm)}</dd></div>
                 <div><dt>Coverage</dt><dd>{c.coveragePct}%</dd></div>
                 <div><dt>Duration</dt><dd>{formatDuration(c.durationMin)}</dd></div>

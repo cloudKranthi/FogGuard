@@ -43,9 +43,10 @@ function StatusBanners({ health }) {
   const dbDown = health && !down && health.database && health.database !== 'UP';
   return (
     <div className="banners">
-      {USE_MOCK && (
-        <div className="banner banner-mock">
-          <strong>Demo data.</strong> Routes, forecasts, accounts and alerts are simulated in your browser. No real weather is shown.
+      {(USE_MOCK || mlDown) && (
+        <div className={`banner banner-slim ${USE_MOCK ? 'banner-mock' : 'banner-info'}`} role="status">
+          {USE_MOCK && <span><strong>DEMO DATA</strong> · simulated in your browser<span className="banner-detail">: routes, forecasts, accounts and alerts; no real weather</span></span>}
+          {mlDown && <span><strong>Forecast only</strong> · ML model not in use<span className="banner-detail">; bands come from forecast visibility rules</span></span>}
         </div>
       )}
       {down && (
@@ -56,11 +57,6 @@ function StatusBanners({ health }) {
       {dbDown && (
         <div className="banner banner-error">
           <strong>Database unavailable.</strong> Saved trips and alerts may not load.
-        </div>
-      )}
-      {mlDown && (
-        <div className="banner banner-info">
-          <strong>Provider-only mode.</strong> The ML visibility model is not in use; bands come from forecast visibility rules.
         </div>
       )}
     </div>
@@ -92,8 +88,8 @@ export default function App() {
       <header className="topbar">
         <NavLink to="/" className="brand" aria-label="FogGuard home">
           <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
-            <path d="M16 2 4 7v8c0 7.5 5.1 13.4 12 15 6.9-1.6 12-7.5 12-15V7L16 2Z" fill="#0f766e" />
-            <path d="M9 13h14M8 17h16M10 21h12" stroke="#e6fffb" strokeWidth="2" strokeLinecap="round" />
+            <path d="M16 2 4 7v8c0 7.5 5.1 13.4 12 15 6.9-1.6 12-7.5 12-15V7L16 2Z" fill="#123743" stroke="#67E8F9" strokeWidth="1.5" />
+            <path d="M9 13h14M8 17h16M10 21h12" stroke="#67E8F9" strokeWidth="2" strokeLinecap="round" />
           </svg>
           FogGuard
         </NavLink>
