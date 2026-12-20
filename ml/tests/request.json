@@ -1,0 +1,4 @@
+{"samples":[
+  {"sampleId":"segment-0","tempC":12.5,"dewPointC":11.8,"humidityPct":96,"windKmh":3.5,"hour":6,"month":12},
+  {"sampleId":"segment-1","tempC":24,"dewPointC":12,"humidityPct":48,"windKmh":15,"hour":14,"month":12}
+]}

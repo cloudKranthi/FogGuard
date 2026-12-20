@@ -1,0 +1,125 @@
+{
+  "modelVersion": "fogguard-200m-v1",
+  "modelType": "RandomForestClassifier",
+  "features": [
+    "tempC",
+    "dewPointC",
+    "humidityPct",
+    "windKmh",
+    "hour",
+    "month"
+  ],
+  "trainedAt": "2026-12-20T12:37:32.248287+00:00",
+  "source": "https://www.ncei.noaa.gov/pub/data/noaa/{year}/421810-99999-{year}.gz",
+  "target": "observed visibility < 200 m",
+  "size": 50900,
+  "sha256": "65f5dfa6d340a7b868b262a59dd419f6be52d6d798892dadb32b1c40a8095be7",
+  "validation2023": {
+    "HistGradientBoostingClassifier": {
+      "accuracy": 0.9873632481132627,
+      "precision": 0.53125,
+      "recall": 0.0779816513761468,
+      "f1": 0.136,
+      "roc_auc": 0.9750063200815495,
+      "average_precision": 0.42633092218926966,
+      "brier": 0.010937967565900686,
+      "confusion_matrix": [
+        [
+          16860,
+          15
+        ],
+        [
+          201,
+          17
+        ]
+      ]
+    },
+    "RandomForestClassifier": {
+      "accuracy": 0.9872462411513485,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "roc_auc": 0.9650022426095821,
+      "average_precision": 0.4459814025516652,
+      "brier": 0.009804881454165372,
+      "confusion_matrix": [
+        [
+          16875,
+          0
+        ],
+        [
+          218,
+          0
+        ]
+      ]
+    }
+  },
+  "splits": {
+    "2022": {
+      "size": 17064,
+      "counts": [
+        16924,
+        140
+      ]
+    },
+    "2023": {
+      "size": 17093,
+      "counts": [
+        16875,
+        218
+      ]
+    },
+    "train": {
+      "size": 34157,
+      "counts": [
+        33799,
+        358
+      ]
+    },
+    "test2024": {
+      "size": 16743,
+      "counts": [
+        16493,
+        250
+      ]
+    }
+  },
+  "test": {
+    "accuracy": 0.9856059248641224,
+    "precision": 0.5454545454545454,
+    "recall": 0.216,
+    "f1": 0.30945558739255014,
+    "roc_auc": 0.9593235918268357,
+    "average_precision": 0.3886379228895277,
+    "brier": 0.01154694077816026,
+    "confusion_matrix": [
+      [
+        16448,
+        45
+      ],
+      [
+        196,
+        54
+      ]
+    ]
+  },
+  "baseline": {
+    "accuracy": 0.9850683867885086,
+    "precision": 0.5,
+    "recall": 0.056,
+    "f1": 0.10071942446043165,
+    "roc_auc": 0.9762454374583157,
+    "average_precision": 0.3549209864446302,
+    "brier": 0.011398842784495985,
+    "confusion_matrix": [
+      [
+        16479,
+        14
+      ],
+      [
+        236,
+        14
+      ]
+    ]
+  }
+}
