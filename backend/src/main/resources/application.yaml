@@ -29,9 +29,6 @@ app:
     expiration-ms: 86400000
   aws:
     region: ${AWS_REGION:ap-south-1}
-    monitoring:
-      interval-ms: ${MONITORING_INTERVAL_MS:1800000}
-      initial-delay-ms: ${MONITORING_INITIAL_DELAY_MS:60000}
 
     sns:
       topic-arn: ${SNS_TOPIC_ARN:}
@@ -47,13 +44,9 @@ app:
   ml:
     base-url: ${ML_BASE_URL:http://localhost:8000}
 
-  aws:
-    region: ${AWS_REGION:ap-south-1}
-    sns:
-      topic-arn: ${SNS_TOPIC_ARN:}
-
   monitoring:
-    interval-ms: 1800000
+    interval-ms: ${MONITORING_INTERVAL_MS:1800000}
+    initial-delay-ms: ${MONITORING_INITIAL_DELAY_MS:60000}
   routing:
     base-url: ${ROUTING_BASE_URL:https://api.heigit.org}
-    api-key: ${ORS_API_KEY:eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6ImFhYmI5NTkzNmEwNjQwMWM4MTU3MjY3OTgxNzQ4NGMzIiwiaCI6Im11cm11cjY0In0=}
+    api-key: ${ORS_API_KEY:}
