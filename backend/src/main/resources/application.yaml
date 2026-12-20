@@ -1,17 +1,53 @@
 spring:
   application:
     name: fogguard
+
   datasource:
-    url:  ${DB_URL:jdbc:postgresql://localhost:5432/fogguard_db}
-    username:  ${DB_USERNAME:postgres}
-    password:  ${DB_PASSWORD:Shiva@37}
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/fogguard_db}
+    username: ${DB_USERNAME:postgres}
+    password: ${DB_PASSWORD}
+
   jpa:
     hibernate:
-      ddl-auto: update
-      show-sql: true
+      ddl-auto: ${DDL_AUTO:update}
+
+    show-sql: ${SHOW_SQL:false}
+    open-in-view: false
+
     properties:
       hibernate:
         format_sql: true
-        use_sql_comments: true
-        use_sql_query_cache: true
-        use-new-id-generation: true
+        jdbc:
+          time_zone: UTC
+
+server:
+  port: ${SERVER_PORT:8080}
+
+app:
+  jwt:
+    secret: ${JWT_SECRET}
+    expiration-ms: 86400000
+
+  cors:
+    allowed-origin: ${FRONTEND_ORIGIN:http://localhost:5173}
+
+  routing:
+    base-url: ${ROUTING_BASE_URL:https://api.openrouteservice.org}
+    api-key: ${ORS_API_KEY:}
+
+  weather:
+    base-url: ${WEATHER_BASE_URL:https://api.open-meteo.com}
+
+  ml:
+    base-url: ${ML_BASE_URL:http://localhost:8000}
+
+  aws:
+    region: ${AWS_REGION:ap-south-1}
+    sns:
+      topic-arn: ${SNS_TOPIC_ARN:}
+
+  monitoring:
+    interval-ms: 1800000
+  routing:
+    base-url: ${ROUTING_BASE_URL:https://api.heigit.org}
+    api-key: ${ORS_API_KEY:eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6ImFhYmI5NTkzNmEwNjQwMWM4MTU3MjY3OTgxNzQ4NGMzIiwiaCI6Im11cm11cjY0In0=}
