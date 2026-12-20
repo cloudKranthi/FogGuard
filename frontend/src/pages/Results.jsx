@@ -5,6 +5,11 @@ import { useAuth } from '../auth.jsx';
 import AssessmentView from '../components/AssessmentView.jsx';
 import { Spinner, ErrorBox, Disclaimer } from '../components/ui.jsx';
 
+// True when the place the geocoder picked does not contain what the user typed
+// ("New Delhi" came back as "Delhi, India").
+const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const renamed = (typed, matched) => !!typed && !norm(matched).includes(norm(typed));
+
 export default function Results() {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
@@ -45,7 +50,12 @@ export default function Results() {
       <div className="page-head">
         <div>
           <Link to="/" className="back">← Change journey</Link>
-          <h1>{a ? `${a.originName} → ${a.destinationName}` : 'Assessing route'}</h1>
+          <h1>{a ? `${a.originName} → ${a.destinationName}` : state.error ? 'Could not assess route' : 'Assessing route'}</h1>
+          {a && (renamed(source, a.originName) || renamed(destination, a.destinationName)) && (
+            <p className="muted small matched-note">
+              You entered “{source}” → “{destination}”. Check these are the places you meant.
+            </p>
+          )}
         </div>
       </div>
 

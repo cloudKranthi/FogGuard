@@ -57,7 +57,7 @@ a { color: var(--teal); }
 .banner-error { background: #fdecea; color: #8a1c1c; }
 
 main { min-height: 70vh; }
-.page { max-width: 1180px; margin: 0 auto; padding: 1.5rem clamp(1rem, 3vw, 2rem) 2rem; display: grid; gap: 1.25rem; }
+.page { max-width: 1180px; margin: 0 auto; padding: 1.5rem clamp(1rem, 3vw, 2rem) 2rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
 .page-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; flex-wrap: wrap; }
 .page-head p { margin: 0; }
 .back { font-size: 0.9rem; text-decoration: none; display: inline-block; margin-bottom: 0.35rem; }
@@ -162,6 +162,10 @@ td { padding: 0.55rem 0.7rem; border-bottom: 1px solid #edf1f5; vertical-align: 
 .row-selected, .row-selected:hover { background: #d5eee9 !important; }
 .reason { min-width: 260px; }
 .source { display: block; color: var(--muted); font-size: 0.78rem; margin-top: 0.15rem; }
+.ml-watch { display: block; color: #8a5a00; font-size: 0.82rem; font-weight: 600; margin-top: 0.2rem; }
+.rank-tie { background: #e6edf3; color: var(--ink); }
+input[aria-invalid="true"] { border-color: var(--high); box-shadow: 0 0 0 1px var(--high); }
+.matched-note { margin: 0.2rem 0 0; }
 .trips-table td { vertical-align: middle; }
 .trip-link { font-weight: 600; text-decoration: none; }
 .trip-link:hover { text-decoration: underline; }

@@ -31,6 +31,10 @@ function Stat({ label, value, tone }) {
   );
 }
 
+// The backend sets the band. When it says Lower but the ML model is this sure of low
+// visibility, the row says so instead of looking fully clear.
+const ML_WATCH_P = 0.4;
+
 export function SegmentList({ segments, selectedId, onSelect }) {
   const rowRefs = useRef({});
   useEffect(() => {
@@ -67,6 +71,11 @@ export function SegmentList({ segments, selectedId, onSelect }) {
               <td><BandChip value={s.riskBand} /></td>
               <td className="reason">
                 {s.reason}
+                {s.riskBand === 'LOWER' && s.modelProbability >= ML_WATCH_P && (
+                  <span className="ml-watch">
+                    Model sees a {(s.modelProbability * 100).toFixed(0)}% chance of low visibility here. Watch this section.
+                  </span>
+                )}
                 <span className="source">
                   Source: {s.source}
                   {s.modelProbability != null && ` · Model p(low vis) ${(s.modelProbability * 100).toFixed(0)}% (${s.modelVersion})`}
@@ -80,7 +89,11 @@ export function SegmentList({ segments, selectedId, onSelect }) {
   );
 }
 
+const exposureKey = (c) => [c.worstBand, c.estimatedHighExposureKm, c.moderateExposureKm, c.unknownKm].join('|');
+
 export function ComparisonCards({ options, ranked, currentDepartureAt, onPick }) {
+  // Every window the same: no window is "lowest", so say so instead of badging one.
+  const allSame = options.length > 1 && options.every((c) => exposureKey(c) === exposureKey(options[0]));
   return (
     <div>
       {!ranked && (
@@ -89,15 +102,19 @@ export function ComparisonCards({ options, ranked, currentDepartureAt, onPick })
           recommend one. Unknown sections are never treated as low exposure.
         </p>
       )}
+      {ranked && allSame && (
+        <p className="note">All {options.length} windows have the same forecast exposure. Leaving later does not lower it.</p>
+      )}
       <div className="compare-grid">
         {options.map((c) => {
           const current = new Date(c.departureAt).getTime() === new Date(currentDepartureAt).getTime();
-          const best = ranked && c.recommended;
+          const best = ranked && !allSame && c.recommended;
           return (
             <article key={c.departureAt} className={`compare-card ${best ? 'compare-best' : ''} ${current ? 'compare-current' : ''}`}>
               <header>
                 <span className="compare-offset">{c.offsetMin ? `+${Math.round(c.offsetMin / 6) / 10} h` : 'Selected time'}</span>
                 {best && <span className="rank rank-best">Lowest exposure</span>}
+                {ranked && allSame && <span className="rank rank-tie">Same exposure</span>}
               </header>
               <p className="compare-time">Depart {formatIST(c.departureAt)}</p>
               <dl>

@@ -13,6 +13,9 @@ export default function Planner() {
   const [destination, setDestination] = useState(params.get('dest') || 'Agra');
   const [departure, setDeparture] = useState(isoToInputIST(tomorrowAtIST(6)));
   const [formError, setFormError] = useState('');
+  const [badFields, setBadFields] = useState([]);
+  const fail = (msg, fields) => { setFormError(msg); setBadFields(fields); };
+  const bad = (f) => (badFields.includes(f) ? 'true' : undefined);
 
   const loadLocations = () => {
     setLoadError(null);
@@ -24,14 +27,14 @@ export default function Planner() {
     e.preventDefault();
     const o = origin.trim();
     const d = destination.trim();
-    if (!o || !d) return setFormError('Enter both where you start and where you are going.');
-    if (o.toLowerCase() === d.toLowerCase()) return setFormError('Start and destination must be different.');
-    if (!departure) return setFormError('Choose a departure date and time.');
+    if (!o || !d) return fail('Enter both where you start and where you are going.', [!o && 'origin', !d && 'dest'].filter(Boolean));
+    if (o.toLowerCase() === d.toLowerCase()) return fail('Start and destination must be different.', ['origin', 'dest']);
+    if (!departure) return fail('Choose a departure date and time.', ['dep']);
     const iso = inputISTToIso(departure);
     const t = new Date(iso).getTime();
-    if (Number.isNaN(t)) return setFormError('Choose a valid departure date and time.');
-    if (t <= Date.now()) return setFormError('Departure time must be in the future.');
-    setFormError('');
+    if (Number.isNaN(t)) return fail('Choose a valid departure date and time.', ['dep']);
+    if (t <= Date.now()) return fail('Departure time must be in the future.', ['dep']);
+    fail('', []);
     navigate(`/results?${new URLSearchParams({ origin: o, dest: d, dep: iso })}`);
   };
 
@@ -61,7 +64,7 @@ export default function Planner() {
             <div className="form-row">
               <label>
                 <span>From</span>
-                <input list="place-suggestions" value={origin} onChange={(e) => setOrigin(e.target.value)} maxLength={150} placeholder="Town or city" autoComplete="off" />
+                <input list="place-suggestions" value={origin} aria-invalid={bad('origin')} onChange={(e) => setOrigin(e.target.value)} maxLength={150} placeholder="Town or city" autoComplete="off" />
               </label>
               <button
                 type="button"
@@ -73,12 +76,12 @@ export default function Planner() {
               </button>
               <label>
                 <span>To</span>
-                <input list="place-suggestions" value={destination} onChange={(e) => setDestination(e.target.value)} maxLength={150} placeholder="Town or city" autoComplete="off" />
+                <input list="place-suggestions" value={destination} aria-invalid={bad('dest')} onChange={(e) => setDestination(e.target.value)} maxLength={150} placeholder="Town or city" autoComplete="off" />
               </label>
             </div>
             <label>
               <span>Departure (IST)</span>
-              <input type="datetime-local" value={departure} onChange={(e) => setDeparture(e.target.value)} required />
+              <input type="datetime-local" value={departure} aria-invalid={bad('dep')} onChange={(e) => setDeparture(e.target.value)} required />
             </label>
             <p className="muted small">
               {USE_MOCK
